@@ -1,0 +1,33 @@
+name: Verify Clang Toolchain
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-clang-r596125:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Read locked Clang provenance
+        run: |
+          set -euo pipefail
+          jq '.clang' locks/dependencies.json
+
+      - name: Download pinned clang binary from AOSP Gitiles
+        run: |
+          set -euo pipefail
+          url='https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/refs/tags/android-17.0.0_r1/clang-r596125/bin/clang?format=TEXT'
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/clang.b64 "$url"
+          base64 -d /tmp/clang.b64 > /tmp/clang
+          chmod +x /tmp/clang
+          echo "downloaded_sha256=$(sha256sum /tmp/clang | cut -d' ' -f1)"
+
+      - name: Verify Clang version output
+        run: |
+          set -euo pipefail
+          /tmp/clang --version | tee /tmp/clang-version.txt
