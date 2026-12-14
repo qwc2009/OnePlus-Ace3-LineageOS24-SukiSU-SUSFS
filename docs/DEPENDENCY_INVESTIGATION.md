@@ -251,3 +251,25 @@ syntax, JSON, dependency preflight, and Git whitespace checks are run
 separately. SUSFS verification is limited to patch applicability checks on
 temporary checkouts; no kernel compilation or flashing is claimed. The Clang
 runtime check is limited to the recorded `clang --version` run above.
+
+## Final promotion update (2026-12-14)
+- SUSFS `status` promoted from `blocked` to `verified`: the validated rebased
+  kernel patch (`patches/susfs/50_add_susfs_in_gki-android13-5.15-lineage-5.15.227.patch`,
+  SHA-256 `8052f3f14398fed50bf81e526eb66e38c3aec45c8e5aef33fd9ae9e53b396e03`)
+  derived from official commit `c3ab23fd300e98c7a6a35549043ce19fed93bc47` is
+  now the production pin. SukiSU-Nova side uses `builtin` mode; the official
+  KernelSU-side patch is not applied.
+- `build_enabled` is now `true`; both SUSFS and Clang locks are `verified`.
+- `kernel_build` build profile records the Ace 3 defconfig set, additional
+  make flags, arm64/LLVM toolchain parameters, Image target, boot header v4
+  layout, partition sizes and boot-only AnyKernel3 scope from the LineageOS
+  device repositories.
+- Build pipeline scripts added: `scripts/fetch_clang.sh`,
+  `scripts/merge_kernel_config.sh`, `scripts/build_kernel.sh`,
+  `scripts/package_anykernel3.sh`, and `packaging/anykernel.sh`.
+- `.github/workflows/build-kernel.yml` now runs a real formal build job on
+  manual dispatch (`confirm_build=BUILD`): source preparation -> SukiSU/SUSFS
+  integration -> final `.config` merge -> `Image` compile -> AnyKernel3 ZIP ->
+  artifact upload, with failure diagnostics retained.
+- No formal kernel compilation, AnyKernel3 packaging run, or device flashing
+  has been executed yet.

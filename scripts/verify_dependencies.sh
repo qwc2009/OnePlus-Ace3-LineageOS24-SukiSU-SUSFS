@@ -170,6 +170,40 @@ else
     echo "::error::SUSFS validation log is missing"
     exit 1
   fi
+  if [[ "$(jq -r '.susfs.ksu_side_mode // empty' "${LOCK}")" != "builtin" ||
+    "$(jq -r '.susfs.official_ksu_patch_applicable' "${LOCK}")" != "false" ]]; then
+    echo "::error::SUSFS must use SukiSU-Nova builtin SUSFS support without the upstream KernelSU patch"
+    exit 1
+  fi
+  if [[ "${susfs_path}" == patches/* ]]; then
+    if [[ ! -f "${ROOT}/${susfs_path}" ]]; then
+      echo "::error::Repository SUSFS patch is missing: ${susfs_path}"
+      exit 1
+    fi
+    actual_susfs_sha256="$(sha256sum "${ROOT}/${susfs_path}" | cut -d' ' -f1)"
+    if [[ "${actual_susfs_sha256}" != "$(jq -r '.susfs.patch_sha256' "${LOCK}")" ]]; then
+      echo "::error::Repository SUSFS patch SHA-256 does not match the lock"
+      exit 1
+    fi
+  fi
+fi
+require_string '.kernel_build.arch' "kernel_build.arch"
+require_string '.kernel_build.defconfig_base' "kernel_build.defconfig_base"
+require_string '.kernel_build.kernel_image_name' "kernel_build.kernel_image_name"
+require_string '.kernel_build.kernel_image_relative' "kernel_build.kernel_image_relative"
+require_string '.kernel_build.clang_triple' "kernel_build.clang_triple"
+kernel_build_ok=true
+[[ "$(jq -er '.kernel_build.arch' "${LOCK}")" == "arm64" ]] || kernel_build_ok=false
+[[ "$(jq -er '.kernel_build.defconfig_base' "${LOCK}")" == "gki_defconfig" ]] || kernel_build_ok=false
+[[ "$(jq -er '.kernel_build.kernel_image_name' "${LOCK}")" == "Image" ]] || kernel_build_ok=false
+[[ "$(jq -er '.kernel_build.kernel_image_relative' "${LOCK}")" == "arch/arm64/boot/Image" ]] || kernel_build_ok=false
+[[ "$(jq -er '.kernel_build.clang_triple' "${LOCK}")" == "aarch64-linux-gnu-" ]] || kernel_build_ok=false
+[[ "$(jq -r '.kernel_build.defconfig_fragments | join(",")' "${LOCK}")" == "vendor/kalama_GKI.config,vendor/oplus/kalama_GKI.config,vendor/debugfs.config" ]] || kernel_build_ok=false
+[[ "$(jq -r '.kernel_build.additional_make_flags | join(",")' "${LOCK}")" == "CONFIG_OPLUS_DEVICE_DTBS=y,CONFIG_ASTON_DTB=y" ]] || kernel_build_ok=false
+[[ "$(jq -r '.kernel_build.anykernel3_target_partition' "${LOCK}")" == "boot" ]] || kernel_build_ok=false
+if [[ "${kernel_build_ok}" != "true" ]]; then
+  echo "::error::kernel_build profile does not match the verified Ace 3 LineageOS 24 configuration"
+  exit 1
 fi
 
 clang_status="$(jq -er '.clang.status' "${LOCK}")"

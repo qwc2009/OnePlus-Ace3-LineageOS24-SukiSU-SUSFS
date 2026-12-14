@@ -1,25 +1,21 @@
 name: OnePlus Ace 3 kernel build
-
 on:
   workflow_dispatch:
     inputs:
-      confirm_no_compile:
-        description: "Required: set to yes to run source preflight only"
+      confirm_build:
+        description: "Type BUILD to run the complete kernel build, config merge, and AnyKernel3 packaging"
         required: true
         type: string
         default: "no"
-
 permissions:
   contents: read
   actions: read
-
 concurrency:
   group: astonc-kernel-build
   cancel-in-progress: false
-
 jobs:
   dependency-preflight:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       build_enabled: ${{ steps.lock.outputs.build_enabled }}
     steps:
@@ -28,40 +24,42 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Validate explicit non-build mode
+      - name: Validate explicit build confirmation
         env:
-          CONFIRM_NO_COMPILE: ${{ inputs.confirm_no_compile }}
+          CONFIRM_BUILD: ${{ inputs.confirm_build }}
         run: |
           set -euo pipefail
-          if [[ "$CONFIRM_NO_COMPILE" != "yes" ]]; then
-            echo "::error::This workflow is source-preflight-only and must be confirmed with confirm_no_compile=yes"
-            exit 1
-          fi
-          if [[ "$(jq -r '.build_enabled' locks/dependencies.json)" != "false" ]]; then
-            echo "::error::build_enabled must remain false until SUSFS and Clang are verified"
+          if [[ "$CONFIRM_BUILD" != "BUILD" ]]; then
+            echo "::error::Set confirm_build=BUILD to run the formal kernel build pipeline"
             exit 1
           fi
 
       - name: Read dependency lock
         id: lock
         run: |
+          set -euo pipefail
           echo "build_enabled=$(jq -r '.build_enabled' locks/dependencies.json)" >> "$GITHUB_OUTPUT"
+          if [[ "$(jq -r '.build_enabled' locks/dependencies.json)" != "true" ]]; then
+            echo "::error::build_enabled must be true; dependencies are not locked for a formal build"
+            exit 1
+          fi
 
       - name: Verify locked dependency refs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          bash scripts/verify_dependencies.sh
+          set -euo pipefail
+          bash scripts/verify_dependencies.sh | tee "$RUNNER_TEMP/verify-dependencies.log"
 
-      - name: Record disabled build boundary
+      - name: Record preflight evidence
         run: |
+          set -euo pipefail
           python3 - <<'PY'
           import json
           from pathlib import Path
-
           lock = json.loads(Path("locks/dependencies.json").read_text())
           report = {
-              "mode": "source-preflight-only",
+              "mode": "dependency-preflight-only",
               "build_started": False,
               "build_enabled": lock["build_enabled"],
               "kernel": lock["kernel"],
@@ -69,6 +67,7 @@ jobs:
               "susfs": lock["susfs"],
               "clang": lock["clang"],
               "anykernel3": lock["anykernel3"],
+              "kernel_build": lock["kernel_build"],
           }
           Path("build-preflight.json").write_text(
               json.dumps(report, indent=2, sort_keys=True) + "\n"
@@ -79,16 +78,95 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: astonc-source-preflight-${{ github.run_id }}
-          path: build-preflight.json
+          path: |
+            build-preflight.json
+            ${{ runner.temp }}/verify-dependencies.log
           if-no-files-found: error
           retention-days: 90
 
   formal-kernel-build:
     needs: dependency-preflight
-    if: ${{ false }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
     steps:
-      - name: Keep formal build disabled
+      - name: Checkout project
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+
+      - name: Install kernel build dependencies
         run: |
-          echo "::error::Formal kernel build is intentionally disabled until the integration and dependency gates are reviewed."
-          exit 1
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev libncurses-dev \
+            python3 jq zip unzip curl xz-utils lz4 cpio file rsync \
+            device-tree-compiler kmod dwarves
+
+      - name: Prepare locked sources, SukiSU, SUSFS and Clang
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          WORKDIR="$RUNNER_TEMP/ace3-work"
+          echo "WORKDIR=$WORKDIR" >> "$GITHUB_ENV"
+          bash scripts/prepare_kernel_sources.sh "$WORKDIR"
+
+      - name: Merge final kernel configuration
+        run: |
+          set -euo pipefail
+          bash scripts/merge_kernel_config.sh "$WORKDIR"
+
+      - name: Compile kernel Image
+        run: |
+          set -euo pipefail
+          bash scripts/build_kernel.sh "$WORKDIR"
+
+      - name: Package AnyKernel3 ZIP
+        run: |
+          set -euo pipefail
+          bash scripts/package_anykernel3.sh "$WORKDIR"
+
+      - name: Write build summary
+        run: |
+          set -euo pipefail
+          {
+            echo "### OnePlus Ace 3 kernel build result"
+            echo
+            echo "- Kernel commit: $(jq -r '.kernel.commit' locks/dependencies.json)"
+            echo "- SukiSU commit: $(jq -r '.sukisu.commit' locks/dependencies.json)"
+            echo "- SUSFS: $(jq -r '.susfs.susfs_version' locks/dependencies.json) at $(jq -r '.susfs.patch_commit' locks/dependencies.json)"
+            echo "- Clang: $(jq -r '.clang.target_version' locks/dependencies.json)"
+            echo "- AnyKernel3 commit: $(jq -r '.anykernel3.commit' locks/dependencies.json)"
+            echo
+            if [[ -f "$WORKDIR/package-report.json" ]]; then
+              echo "ZIP: $(jq -r '.zip_name' "$WORKDIR/package-report.json")"
+              echo "ZIP SHA-256: $(jq -r '.zip_sha256' "$WORKDIR/package-report.json")"
+              echo "Image SHA-256: $(jq -r '.kernel_image_sha256' "$WORKDIR/package-report.json")"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload kernel build artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: astonc-lineageos24-sukisu-susfs-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/ace3-work/artifacts/**
+            ${{ runner.temp }}/verify-dependencies.log
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: astonc-build-diagnostics-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/verify-dependencies.log
+            ${{ runner.temp }}/ace3-work/**/build.log
+            ${{ runner.temp }}/ace3-work/**/config-merge.log
+            ${{ runner.temp }}/ace3-work/**/*.json
+            ${{ runner.temp }}/ace3-work/**/.config
+            ${{ runner.temp }}/ace3-work/artifacts/**
+          if-no-files-found: warn
+          retention-days: 30

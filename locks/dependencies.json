@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "build_enabled": false,
+  "build_enabled": true,
   "kernel": {
     "repository": "https://github.com/LineageOS/android_kernel_oneplus_sm8550",
     "branch": "lineage-24.0",
@@ -33,19 +33,19 @@
     "commit": "5a3ec4145059ed2c4f22c70a16a28a616e104c33"
   },
   "susfs": {
-    "status": "blocked",
-    "integration_status": "blocked",
+    "status": "verified",
+    "integration_status": "verified",
     "official_repository": "https://gitlab.com/simonpunk/susfs4ksu",
-    "official_repository_reference": null,
-    "official_repository_reference_status": "pending",
-    "patch_commit": null,
-    "patch_commit_status": "pending",
-    "patch_path": null,
-    "patch_path_status": "pending",
-    "patch_sha256": null,
-    "patch_sha256_status": "pending",
-    "validated_kernel": null,
-    "validation_log": null,
+    "official_repository_reference": "https://gitlab.com/simonpunk/susfs4ksu/-/commit/c3ab23fd300e98c7a6a35549043ce19fed93bc47",
+    "official_repository_reference_status": "verified",
+    "patch_commit": "c3ab23fd300e98c7a6a35549043ce19fed93bc47",
+    "patch_commit_status": "verified",
+    "patch_path": "patches/susfs/50_add_susfs_in_gki-android13-5.15-lineage-5.15.227.patch",
+    "patch_path_status": "verified",
+    "patch_sha256": "8052f3f14398fed50bf81e526eb66e38c3aec45c8e5aef33fd9ae9e53b396e03",
+    "patch_sha256_status": "verified",
+    "validated_kernel": "5.15.227",
+    "validation_log": "docs/validation/susfs-candidate-integration.log",
     "target_kernel_version": "5.15.227",
     "required_source_paths": [
       "fs/susfs.c",
@@ -108,7 +108,50 @@
       "applies_cleanly": true,
       "validation_log": "docs/validation/susfs-candidate-integration.log"
     },
-    "reason": "Official gitlab.com/simonpunk/susfs4ksu branch gki-android13-5.15 was resolved on 2026-12-14; a rebased candidate patch for kernel 5.15.227 exists in susfs.candidate, but the production dependency remains blocked pending promotion review"
+    "reason": "Validated rebased SUSFS v2.4.0 kernel patch derived from official gitlab.com/simonpunk/susfs4ksu commit c3ab23fd300e98c7a6a35549043ce19fed93bc47 (branch gki-android13-5.15) applies cleanly to LineageOS kernel 5.15.227 at 5d280e265c5e2f65ada832b386952b5f38d02c92; promoted to production verified lock",
+    "source_commit": "c3ab23fd300e98c7a6a35549043ce19fed93bc47",
+    "susfs_version": "v2.4.0",
+    "patch_origin": "rebased-minimal-from-official",
+    "patch_is_rebased": true,
+    "patch_includes_susfs_sources": true,
+    "official_kernel_patch_path": "kernel_patches/50_add_susfs_in_gki-android13-5.15.patch",
+    "official_kernel_patch_sha256": "9064f384079044997d118fc35afd90209d75bd50aef3a865b1133bd5414bf15c",
+    "official_ksu_patch_path": "kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch",
+    "official_ksu_patch_sha256": "c46d1f433d2faad127be0c2fe69c8ad902dbac612db47f5690ab955c83358336",
+    "official_ksu_patch_applicable": false,
+    "ksu_side_mode": "builtin",
+    "ksu_side_note": "SukiSU-Nova builtin-new already provides SUSFS inline-hook support; official KernelSU patch targets upstream tiann/KernelSU tree layout and is not applied",
+    "source_files": [
+      {
+        "path": "fs/susfs.c",
+        "sha256": "660cba571005b52645801769e34b464745d1fbb15f32d3d06769f3b573715806"
+      },
+      {
+        "path": "include/linux/susfs.h",
+        "sha256": "763a502a37c3ffa3807ba2cab46af31807b8bd87cccb86d12e552d0532a96573"
+      },
+      {
+        "path": "include/linux/susfs_def.h",
+        "sha256": "e8a1cee4b41bcdce43998ae337e60fca9888b2f8bea47074fe3b3377220794d8"
+      }
+    ],
+    "rebased_hunks": [
+      {
+        "file": "fs/namespace.c",
+        "hunk": 8,
+        "reason": "LineageOS clears MNT_UMOUNT in clone_mnt mask"
+      },
+      {
+        "file": "fs/stat.c",
+        "hunk": 2,
+        "reason": "LineageOS has STATX_ATTR_VERITY/IS_VERITY context in vfs_getattr_nosec"
+      },
+      {
+        "file": "fs/stat.c",
+        "hunk": 5,
+        "reason": "LineageOS has if(error) goto out_path after vfs_getattr in vfs_statx"
+      }
+    ]
   },
   "clang": {
     "name": "clang-r596125",
@@ -159,5 +202,59 @@
   "actions": {
     "actions_checkout": "11d5960a326750d5838078e36cf38b85af677262",
     "actions_upload_artifact": "ea165f8d65b6e75b540449e92b4886f43607fa02"
+  },
+  "kernel_build": {
+    "arch": "arm64",
+    "device_codename": "astonc",
+    "ota_assert_device": "OP5CF9L1",
+    "board_platform": "kalama",
+    "target_kernel_source": "kernel/oneplus/sm8550",
+    "defconfig_base": "gki_defconfig",
+    "defconfig_fragments": [
+      "vendor/kalama_GKI.config",
+      "vendor/oplus/kalama_GKI.config",
+      "vendor/debugfs.config"
+    ],
+    "susfs_config_fragment": "susfs.config",
+    "additional_make_flags": [
+      "CONFIG_OPLUS_DEVICE_DTBS=y",
+      "CONFIG_ASTON_DTB=y"
+    ],
+    "kernel_image_name": "Image",
+    "kernel_image_relative": "arch/arm64/boot/Image",
+    "llvm": true,
+    "cc": "clang",
+    "ld": "ld.lld",
+    "clang_triple": "aarch64-linux-gnu-",
+    "cross_compile": "aarch64-linux-gnu-",
+    "pagesize": 4096,
+    "kernel_base": "0x00000000",
+    "boot_header_version": 4,
+    "init_boot_header_version": 4,
+    "bootconfig": [
+      "androidboot.hardware=qcom",
+      "androidboot.memcg=1",
+      "androidboot.usbcontroller=a600000.dwc3"
+    ],
+    "kernel_cmdline": "nosoftlockup",
+    "uses_generic_kernel_image": true,
+    "include_dtb_in_bootimg": true,
+    "exclude_kernel_from_recovery_image": true,
+    "boot_partition": "/dev/block/by-name/boot",
+    "init_boot_partition": "/dev/block/by-name/init_boot",
+    "vendor_boot_partition": "/dev/block/by-name/vendor_boot",
+    "dtbo_partition": "/dev/block/by-name/dtbo",
+    "boot_partition_size": 201326592,
+    "init_boot_partition_size": 8388608,
+    "vendor_boot_partition_size": 201326592,
+    "dtbo_partition_size": 25165824,
+    "anykernel3_target_partition": "boot",
+    "anykernel3_is_slot_device": true,
+    "anykernel3_patch_scope": "kernel Image in boot only; init_boot, vendor_boot and dtbo are left untouched",
+    "evidence_sources": [
+      "LineageOS/android_device_oneplus_sm8550-common@874a7347bf9259b8cef85a159d803806ece48379:BoardConfigCommon.mk",
+      "LineageOS/android_device_oneplus_sm8550-common@874a7347bf9259b8cef85a159d803806ece48379:init/fstab.default",
+      "LineageOS/android_device_oneplus_astonc@9b66d5b8e22339329064ad14007b86ac62747cc9:BoardConfig.mk"
+    ]
   }
 }

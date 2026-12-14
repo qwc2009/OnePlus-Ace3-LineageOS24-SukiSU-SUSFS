@@ -104,20 +104,33 @@ normalize_repository() {
 }
 
 patch_file="$(mktemp)"
+patch_source_mode=""
 trap 'rm -f -- "${patch_file}"' EXIT
 
 if [[ "${integration_mode}" == "production-pin" ]]; then
-  actual_repository="$(git -C "${susfs_source}" remote get-url origin)"
-  if [[ "$(normalize_repository "${actual_repository}")" != "$(normalize_repository "${repository}")" ]]; then
-    echo "::error::SUSFS checkout is not from the declared official upstream"
-    exit 1
+  if git -C "${susfs_source}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    actual_repository="$(git -C "${susfs_source}" remote get-url origin)"
+    if [[ "$(normalize_repository "${actual_repository}")" != "$(normalize_repository "${repository}")" ]]; then
+      echo "::error::SUSFS checkout is not from the declared official upstream"
+      exit 1
+    fi
+    actual_patch_commit="$(git -C "${susfs_source}" rev-parse HEAD)"
+    if [[ "${actual_patch_commit}" != "${patch_commit}" ]]; then
+      echo "::error::SUSFS checkout mismatch: expected ${patch_commit}, got ${actual_patch_commit}"
+      exit 1
+    fi
   fi
-  actual_patch_commit="$(git -C "${susfs_source}" rev-parse HEAD)"
-  if [[ "${actual_patch_commit}" != "${patch_commit}" ]]; then
-    echo "::error::SUSFS checkout mismatch: expected ${patch_commit}, got ${actual_patch_commit}"
-    exit 1
+  if [[ -f "${ROOT}/${patch_path}" ]]; then
+    cp -- "${ROOT}/${patch_path}" "${patch_file}"
+    patch_source_mode="repository-rebased-patch"
+  else
+    if ! git -C "${susfs_source}" cat-file -e "${patch_commit}:${patch_path}" 2>/dev/null; then
+      echo "::error::SUSFS patch not found in repository or official checkout: ${patch_path}"
+      exit 1
+    fi
+    git -C "${susfs_source}" show "${patch_commit}:${patch_path}" > "${patch_file}"
+    patch_source_mode="official-checkout"
   fi
-  git -C "${susfs_source}" show "${patch_commit}:${patch_path}" > "${patch_file}"
 else
   # Candidate mode: the rebased patch lives inside this repository. When a git
   # checkout of the official susfs4ksu source is provided, verify its commit.
@@ -134,6 +147,7 @@ else
     exit 1
   fi
   cp -- "${candidate_patch}" "${patch_file}"
+  patch_source_mode="repository-candidate-patch"
 fi
 
 actual_patch_sha256="$(sha256sum "${patch_file}" | cut -d ' ' -f 1)"
@@ -223,4 +237,5 @@ printf 'SUSFS patch SHA-256: %s\n' "${actual_patch_sha256}"
 printf 'KSU side mode: %s\n' "${ksu_side_mode}"
 printf 'Generated config fragment: %s\n' "${config_fragment}"
 printf 'Integration mode: %s\n' "${integration_mode}"
+printf 'Patch source mode: %s\n' "${patch_source_mode}"
 echo "No final kernel configuration was resolved and no compilation or flashing was performed."
