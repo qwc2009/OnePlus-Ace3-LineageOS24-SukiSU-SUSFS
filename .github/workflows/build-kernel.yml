@@ -1,0 +1,77 @@
+name: OnePlus Ace 3 kernel build
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_no_compile:
+        description: "Required: set to yes to run source preflight only"
+        required: true
+        type: string
+        default: "no"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: astonc-kernel-build
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+
+      - name: Validate explicit non-build mode
+        env:
+          CONFIRM_NO_COMPILE: ${{ inputs.confirm_no_compile }}
+        run: |
+          set -euo pipefail
+          if [[ "$CONFIRM_NO_COMPILE" != "yes" ]]; then
+            echo "::error::This workflow is source-preflight-only and must be confirmed with confirm_no_compile=yes"
+            exit 1
+          fi
+          if [[ "$(jq -r '.build_enabled' locks/dependencies.json)" != "false" ]]; then
+            echo "::error::build_enabled must remain false until SUSFS and Clang are verified"
+            exit 1
+          fi
+
+      - name: Verify locked dependency refs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/verify_dependencies.sh
+
+      - name: Record disabled build boundary
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          lock = json.loads(Path("locks/dependencies.json").read_text())
+          report = {
+              "mode": "source-preflight-only",
+              "build_started": False,
+              "build_enabled": lock["build_enabled"],
+              "kernel": lock["kernel"],
+              "sukisu": lock["sukisu"],
+              "susfs": lock["susfs"],
+              "clang": lock["clang"],
+              "anykernel3": lock["anykernel3"],
+          }
+          Path("build-preflight.json").write_text(
+              json.dumps(report, indent=2, sort_keys=True) + "\n"
+          )
+          PY
+
+      - name: Upload preflight evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: astonc-source-preflight-${{ github.run_id }}
+          path: build-preflight.json
+          if-no-files-found: error
+          retention-days: 90

@@ -1,0 +1,21 @@
+{
+  "repository": "https://github.com/SukiSU-Nova/SukiSU-Nova",
+  "production": {
+    "branch": "builtin-new",
+    "commit": "5a3ec4145059ed2c4f22c70a16a28a616e104c33",
+    "purpose": "Fixed builtin integration source for production builds",
+    "commit_url": "https://github.com/SukiSU-Nova/SukiSU-Nova/commit/5a3ec4145059ed2c4f22c70a16a28a616e104c33"
+  },
+  "tracking": {
+    "branch": "builtin",
+    "last_seen_commit": "4bec532dd447e2852aa8932afa768255350c103a",
+    "purpose": "Observed upstream baseline only; never used as production pin",
+    "commit_url": "https://github.com/SukiSU-Nova/SukiSU-Nova/commit/4bec532dd447e2852aa8932afa768255350c103a"
+  },
+  "promotion_requires": [
+    "successful isolated kernel build",
+    "manager compatibility verification",
+    "SUSFS patch application and compilation",
+    "final config and required DTB/module verification"
+  ]
+}

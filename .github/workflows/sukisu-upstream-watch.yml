@@ -1,0 +1,183 @@
+name: SukiSU-Nova upstream watch
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      upstream_branch:
+        description: SukiSU-Nova branch to inspect
+        type: choice
+        options:
+          - builtin
+          - builtin-new
+        default: builtin
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sukisu-upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Resolve upstream commit and CI evidence
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISPATCH_BRANCH: ${{ inputs.upstream_branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          branch="${DISPATCH_BRANCH:-builtin}"
+          case "$branch" in
+            builtin|builtin-new) ;;
+            *)
+              echo "::error::Unsupported SukiSU-Nova branch: $branch"
+              exit 1
+              ;;
+          esac
+
+          repository="SukiSU-Nova/SukiSU-Nova"
+          branch_data="$(gh api "repos/${repository}/branches/${branch}")"
+          upstream_sha="$(jq -er '.commit.sha' <<<"$branch_data")"
+          if [[ ! "$upstream_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Upstream returned an invalid commit SHA"
+            exit 1
+          fi
+          commit_data="$(gh api "repos/${repository}/commits/${upstream_sha}")"
+          status_data="$(gh api "repos/${repository}/commits/${upstream_sha}/status")"
+          checks_data="$(gh api "repos/${repository}/commits/${upstream_sha}/check-runs?per_page=100")"
+          runs_data="$(gh api "repos/${repository}/actions/runs?head_sha=${upstream_sha}&per_page=100")"
+          baseline_sha="$(jq -er --arg branch "$branch" '
+            if .production.branch == $branch then .production.commit
+            elif .tracking.branch == $branch then .tracking.last_seen_commit
+            else error("branch has no baseline in locks/sukisu.json")
+            end
+          ' locks/sukisu.json)"
+
+          python3 - "$branch" "$upstream_sha" "$baseline_sha" \
+            "$commit_data" "$status_data" "$checks_data" "$runs_data" <<'PY'
+          import json
+          import sys
+          from datetime import datetime, timezone
+
+          branch, sha, baseline, commit_raw, status_raw, checks_raw, runs_raw = sys.argv[1:]
+          commit = json.loads(commit_raw)
+          status = json.loads(status_raw)
+          checks = json.loads(checks_raw)
+          runs = json.loads(runs_raw)
+          report = {
+              "observed_at": datetime.now(timezone.utc).isoformat(),
+              "repository": "https://github.com/SukiSU-Nova/SukiSU-Nova",
+              "branch": branch,
+              "commit": sha,
+              "baseline_commit": baseline,
+              "is_new": sha != baseline,
+              "commit_url": commit["html_url"],
+              "commit_date": commit["commit"]["author"]["date"],
+              "commit_message": commit["commit"]["message"].splitlines()[0],
+              "commit_status": status["state"],
+              "check_runs": [
+                  {
+                      "name": item["name"],
+                      "status": item["status"],
+                      "conclusion": item.get("conclusion"),
+                      "url": item["html_url"],
+                  }
+                  for item in checks.get("check_runs", [])
+              ],
+              "workflow_runs": [
+                  {
+                      "name": item["name"],
+                      "event": item["event"],
+                      "status": item["status"],
+                      "conclusion": item.get("conclusion"),
+                      "url": item["html_url"],
+                  }
+                  for item in runs.get("workflow_runs", [])
+              ],
+              "promotion_state": "not-promoted",
+          }
+          with open("sukisu-upstream-report.json", "w", encoding="utf-8") as output:
+              json.dump(report, output, indent=2, sort_keys=True)
+              output.write("\n")
+          print(f"Observed {branch} at {sha}; baseline is {baseline}")
+          print(f"Commit status: {status['state']}; checks: {checks.get('total_count', 0)}; "
+                f"workflow runs: {runs.get('total_count', 0)}")
+          PY
+
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "sha=$upstream_sha" >> "$GITHUB_OUTPUT"
+          echo "baseline=$baseline_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Create isolated candidate branch
+        if: steps.upstream.outputs.sha != steps.upstream.outputs.baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          UPSTREAM_BRANCH: ${{ steps.upstream.outputs.branch }}
+          UPSTREAM_SHA: ${{ steps.upstream.outputs.sha }}
+          BASELINE_SHA: ${{ steps.upstream.outputs.baseline }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          short_sha="${UPSTREAM_SHA:0:12}"
+          candidate_branch="upstream/sukisu-${UPSTREAM_BRANCH}-${short_sha}"
+          if ! git ls-remote --exit-code origin "refs/heads/${candidate_branch}" >/dev/null 2>&1; then
+            python3 - "$UPSTREAM_BRANCH" "$UPSTREAM_SHA" "$BASELINE_SHA" <<'PY'
+          import json
+          import sys
+
+          branch, sha, baseline = sys.argv[1:]
+          with open("sukisu-upstream-report.json", encoding="utf-8") as source:
+              report = json.load(source)
+              with open("locks/sukisu.json", encoding="utf-8") as lock_file:
+                  report["production_commit"] = json.load(lock_file)["production"]["commit"]
+          report["candidate"] = {"branch": branch, "commit": sha}
+          report["candidate_base_commit"] = baseline
+          with open("locks/sukisu-candidate.json", "w", encoding="utf-8") as output:
+              json.dump(report, output, indent=2, sort_keys=True)
+              output.write("\n")
+          PY
+
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -b "$candidate_branch"
+            git add locks/sukisu-candidate.json
+            git commit \
+              -m "Track SukiSU-Nova ${UPSTREAM_BRANCH} candidate ${short_sha}" \
+              -m "Co-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>"
+            git push origin "HEAD:refs/heads/${candidate_branch}"
+          fi
+
+          if [[ "$(gh pr list --state all --head "$candidate_branch" --json number --jq 'length')" == "0" ]]; then
+            gh pr create \
+              --draft \
+              --base "$DEFAULT_BRANCH" \
+              --head "$candidate_branch" \
+              --title "SukiSU-Nova ${UPSTREAM_BRANCH} candidate ${short_sha}" \
+              --body "Automated upstream candidate record for \`${UPSTREAM_SHA}\`. This branch does not change the production pin. Build, manager, SUSFS, config, DTB, and module validation are required before promotion."
+          fi
+
+      - name: Upload upstream evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sukisu-upstream-${{ steps.upstream.outputs.sha || github.run_id }}
+          path: sukisu-upstream-report.json
+          if-no-files-found: warn
+          retention-days: 90
