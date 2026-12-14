@@ -18,16 +18,27 @@ jobs:
           set -euo pipefail
           jq '.clang' locks/dependencies.json
 
-      - name: Download pinned clang binary from AOSP Gitiles
+      - name: Download pinned clang driver wrapper and clang-22 binary
         run: |
           set -euo pipefail
-          url='https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/refs/tags/android-17.0.0_r1/clang-r596125/bin/clang?format=TEXT'
-          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/clang.b64 "$url"
-          base64 -d /tmp/clang.b64 > /tmp/clang
-          chmod +x /tmp/clang
-          echo "downloaded_sha256=$(sha256sum /tmp/clang | cut -d' ' -f1)"
+          base='https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/refs/tags/android-17.0.0_r1/clang-r596125/bin'
+          mkdir -p /tmp/tc
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/clang.b64 "${base}/clang?format=TEXT"
+          base64 -d /tmp/clang.b64 > /tmp/tc/clang
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/clang-22.b64 "${base}/clang-22?format=TEXT"
+          base64 -d /tmp/clang-22.b64 > /tmp/tc/clang-22
+          chmod +x /tmp/tc/clang /tmp/tc/clang-22
+          ln -sf clang-22 /tmp/tc/clang-real
+          echo "clang_sha256=$(sha256sum /tmp/tc/clang | cut -d' ' -f1)"
+          echo "clang22_sha256=$(sha256sum /tmp/tc/clang-22 | cut -d' ' -f1)"
+
+      - name: Verify pinned digests
+        run: |
+          set -euo pipefail
+          echo "b50deb7c48633d03c02b15b6508d79768027e80422265d7a4a7f2f13d2f01d97  /tmp/tc/clang" | sha256sum -c -
+          echo "28774967e08984bbe8a54a07a4b40af0160881a2f777fa780fe3afa33c0775c8  /tmp/tc/clang-22" | sha256sum -c -
 
       - name: Verify Clang version output
         run: |
           set -euo pipefail
-          /tmp/clang --version | tee /tmp/clang-version.txt
+          /tmp/tc/clang --version | tee /tmp/clang-version.txt
