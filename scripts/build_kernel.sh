@@ -15,6 +15,13 @@ out="${WORKDIR}/out"
 clang_root="${WORKDIR}/clang/$(jq -er '.clang.target_version' "${LOCK}")"
 log_file="${WORKDIR}/build.log"
 artifacts="${WORKDIR}/artifacts"
+resource_preflight_log="${WORKDIR}/resource-preflight.log"
+monitor_log="${WORKDIR}/resource-monitor.log"
+build_plan_json="${WORKDIR}/build-plan.json"
+
+# Conservative fixed parallelism: LTO vmlinux.o linking is memory heavy and the
+# previous uncontrolled $(nproc) run was terminated by the runner (exit 143).
+BUILD_JOBS=2
 
 for tool in make jq python3 sha256sum file; do
   if ! command -v "${tool}" >/dev/null 2>&1; then
@@ -58,21 +65,175 @@ make_args=(
   LD="$(jq -er '.kernel_build.ld' "${LOCK}")"
   "CLANG_TRIPLE=${clang_triple}"
   "CROSS_COMPILE=${cross_compile}"
-  -j"$(nproc)"
+  "-j${BUILD_JOBS}"
 )
 while IFS= read -r flag; do
   make_args+=("${flag}")
 done < <(jq -er '.kernel_build.additional_make_flags[]' "${LOCK}")
 
+# Capture runner resources and current LTO configuration before compilation.
+python3 - "${out}" "${resource_preflight_log}" "${build_plan_json}" "${BUILD_JOBS}" <<'PY'
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+out = Path(sys.argv[1])
+human_log = Path(sys.argv[2])
+plan_json = Path(sys.argv[3])
+jobs = int(sys.argv[4])
+
+def run(cmd):
+    try:
+        return subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT).strip()
+    except Exception as exc:
+        return f"<unavailable: {exc}>"
+
+meminfo = {}
+for line in Path("/proc/meminfo").read_text().splitlines():
+    if ":" in line:
+        key, value = line.split(":", 1)
+        meminfo[key.strip()] = value.strip()
+
+config_text = (out / ".config").read_text()
+lto = {}
+for line in config_text.splitlines():
+    if line.startswith("CONFIG_LTO") or line.startswith("CONFIG_THINLTO"):
+        if "=" in line:
+            key, value = line.split("=", 1)
+            lto[key] = value
+# Handle "# CONFIG_... is not set" entries.
+for line in config_text.splitlines():
+    if line.startswith("# CONFIG_") and line.endswith(" is not set"):
+        key = line[2:].split(" ", 1)[0]
+        if key.startswith("CONFIG_LTO") or key.startswith("CONFIG_THINLTO"):
+            lto[key] = "n"
+
+disk_out = shutil.disk_usage(out)
+disk_root = shutil.disk_usage("/")
+cpu_count = os.cpu_count()
+snapshot = {
+    "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "hostname": platform.node(),
+    "kernel": platform.release(),
+    "machine": platform.machine(),
+    "cpu_count": cpu_count,
+    "build_jobs": jobs,
+    "meminfo_kb": meminfo,
+    "swap": run(["swapon", "--show", "--bytes"]),
+    "free_m": run(["free", "-m"]),
+    "disk_out_free_bytes": disk_out.free,
+    "disk_out_total_bytes": disk_out.total,
+    "disk_root_free_bytes": disk_root.free,
+    "disk_root_total_bytes": disk_root.total,
+    "cgroup_memory_current": run(["cat", "/sys/fs/cgroup/memory.current"])
+    if Path("/sys/fs/cgroup/memory.current").exists()
+    else None,
+    "cgroup_memory_max": run(["cat", "/sys/fs/cgroup/memory.max"])
+    if Path("/sys/fs/cgroup/memory.max").exists()
+    else None,
+    "lto_config": lto,
+}
+plan = {
+    "mode": "kernel-image-build-plan",
+    "jobs": jobs,
+    "parallelism_policy": "fixed -j2 to limit LTO vmlinux.o memory peak",
+    "lto_config": lto,
+    "resource_snapshot": snapshot,
+}
+human_log.write_text(
+    "\n".join(
+        [
+            "== Resource preflight ==",
+            f"timestamp_utc={snapshot['timestamp_utc']}",
+            f"host={platform.node()} machine={platform.machine()} kernel={platform.release()}",
+            f"cpu_count={cpu_count} build_jobs={jobs}",
+            f"disk_root_free={disk_root.free} disk_out_free={disk_out.free}",
+            "--- lto_config ---",
+            *[f"{k}={v}" for k, v in sorted(lto.items())],
+            "--- free -m ---",
+            snapshot["free_m"],
+            "--- swapon --show --bytes ---",
+            snapshot["swap"],
+            "--- /proc/meminfo (selected) ---",
+            *[
+                f"{k}: {v}"
+                for k, v in meminfo.items()
+                if k
+                in {
+                    "MemTotal",
+                    "MemFree",
+                    "MemAvailable",
+                    "SwapTotal",
+                    "SwapFree",
+                    "Committed_AS",
+                    "CommitLimit",
+                }
+            ],
+            "",
+        ]
+    )
+)
+plan_json.write_text(json.dumps(plan, indent=2, sort_keys=True) + "\n")
+print(human_log.read_text(), end="")
+PY
+
 : > "${log_file}"
+: > "${monitor_log}"
+bash "${ROOT}/scripts/resource_monitor.sh" "${monitor_log}" 10 "${out}" &
+monitor_pid="$!"
+
+cleanup_monitor() {
+  if [[ -n "${monitor_pid:-}" ]]; then
+    if kill -0 "${monitor_pid}" 2>/dev/null; then
+      kill "${monitor_pid}" 2>/dev/null || true
+      wait "${monitor_pid}" 2>/dev/null || true
+    fi
+    monitor_pid=""
+  fi
+}
+append_final_snapshot() {
+  local label="$1"
+  {
+    echo "=== final snapshot (${label}) $(date -u +%FT%TZ) ==="
+    uptime
+    free -m
+    swapon --show --bytes 2>/dev/null || true
+    df -h "${out}" / 2>/dev/null || true
+    echo
+  } >> "${monitor_log}" 2>&1
+}
+trap cleanup_monitor EXIT
+
+echo "== Kernel image build ==" | tee -a "${log_file}"
+echo "build_jobs=${BUILD_JOBS}" | tee -a "${log_file}"
+echo "build command: make ${make_args[*]} ${kernel_image_name}" | tee -a "${log_file}"
+echo "resource monitor log: ${monitor_log}" | tee -a "${log_file}"
+
 set +e
 make "${make_args[@]}" "${kernel_image_name}" 2>&1 | tee -a "${log_file}"
 make_status="${PIPESTATUS[0]}"
 set -e
+cleanup_monitor
 if [[ "${make_status}" -ne 0 ]]; then
-  echo "::error::Kernel build failed with exit code ${make_status}; see ${log_file}" >&2
+  append_final_snapshot "failure exit=${make_status}"
+  mkdir -p "${artifacts}/evidence"
+  cp -f "${log_file}" "${artifacts}/evidence/build.log" 2>/dev/null || true
+  cp -f "${monitor_log}" "${artifacts}/evidence/resource-monitor.log" 2>/dev/null || true
+  cp -f "${resource_preflight_log}" "${artifacts}/evidence/resource-preflight.log" 2>/dev/null || true
+  cp -f "${build_plan_json}" "${artifacts}/evidence/build-plan.json" 2>/dev/null || true
+  if [[ "${make_status}" -eq 137 || "${make_status}" -eq 143 ]]; then
+    echo "::error::Kernel build was terminated by a signal (exit code ${make_status}); likely memory pressure or runner shutdown. See ${log_file} and ${monitor_log}" >&2
+  else
+    echo "::error::Kernel build failed with exit code ${make_status}; see ${log_file} and ${monitor_log}" >&2
+  fi
   exit "${make_status}"
 fi
+append_final_snapshot "success"
 
 image_path="${out}/${kernel_image_relative}"
 if [[ ! -f "${image_path}" ]]; then
@@ -121,12 +282,17 @@ fi
 if [[ -f "${out}/include/config/kernel.release" ]]; then
   cp -f "${out}/include/config/kernel.release" "${artifacts}/kernel-release.txt"
 fi
+mkdir -p "${artifacts}/evidence"
+cp -f "${log_file}" "${artifacts}/evidence/build.log"
+cp -f "${monitor_log}" "${artifacts}/evidence/resource-monitor.log"
+cp -f "${resource_preflight_log}" "${artifacts}/evidence/resource-preflight.log"
+cp -f "${build_plan_json}" "${artifacts}/evidence/build-plan.json"
 image_sha256="$(sha256sum "${image_path}" | cut -d' ' -f1)"
 echo "kernel image: ${image_path}"
 echo "kernel image size: ${image_size}"
 echo "kernel image sha256: ${image_sha256}"
 
-python3 - "${WORKDIR}" "${image_sha256}" "${image_size}" "${log_file}" "${make_args[@]}" <<'PY'
+python3 - "${WORKDIR}" "${image_sha256}" "${image_size}" "${log_file}" "${BUILD_JOBS}" "${build_plan_json}" "${resource_preflight_log}" "${monitor_log}" "${make_args[@]}" <<'PY'
 import json
 import subprocess
 import sys
@@ -136,17 +302,28 @@ workdir = Path(sys.argv[1])
 image_sha256 = sys.argv[2]
 image_size = int(sys.argv[3])
 log_file = sys.argv[4]
-make_args = sys.argv[5:]
+jobs = int(sys.argv[5])
+build_plan_file = Path(sys.argv[6])
+resource_preflight_log = sys.argv[7]
+monitor_log = sys.argv[8]
+make_args = sys.argv[9:]
 kernel_release = None
 release_file = workdir / "artifacts/kernel-release.txt"
 if release_file.exists():
     kernel_release = release_file.read_text().strip()
+plan = json.loads(build_plan_file.read_text()) if build_plan_file.exists() else {}
 report = {
     "mode": "kernel-image-build",
     "build_started": True,
     "build_completed": True,
+    "build_jobs": jobs,
+    "parallelism_policy": "fixed -j2",
     "make_command": "make " + " ".join(make_args),
     "build_log": log_file,
+    "resource_preflight_log": resource_preflight_log,
+    "resource_monitor_log": monitor_log,
+    "lto_config": plan.get("lto_config", {}),
+    "resource_snapshot": plan.get("resource_snapshot", {}),
     "image_path": str(workdir / "artifacts/Image"),
     "image_sha256": image_sha256,
     "image_size": image_size,

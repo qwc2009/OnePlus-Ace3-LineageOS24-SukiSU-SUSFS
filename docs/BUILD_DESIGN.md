@@ -43,16 +43,31 @@ locked commits into a work directory outside the repository checkout, lays out
      `susfs.config`, verifying `CONFIG_KSU=y`, `CONFIG_KSU_SUSFS=y`,
      `CONFIG_KSU_SUSFS_INLINE_HOOK=y`, `CONFIG_ARM64=y`,
      `CONFIG_CC_IS_CLANG=y`;
+   - runs `scripts/setup_build_swap.sh` to add an 8 GiB swap file when runner
+     disk/RAM permits, logging memory, swap and disk status;
    - runs `scripts/build_kernel.sh` with `ARCH=arm64`, `LLVM=1`, `CC=clang`,
      `LD=ld.lld`, `CLANG_TRIPLE=aarch64-linux-gnu-`,
-     `CONFIG_OPLUS_DEVICE_DTBS=y`, `CONFIG_ASTON_DTB=y`, building the genuine
-     `arch/arm64/boot/Image` and checking its format and SukiSU/SUSFS symbols;
+     `CONFIG_OPLUS_DEVICE_DTBS=y`, `CONFIG_ASTON_DTB=y`, fixed `-j2`
+     parallelism, and a background resource monitor sampling memory/swap/disk
+     every 10 seconds; builds the genuine `arch/arm64/boot/Image`, records the
+     active LTO config, and checks its format and SukiSU/SUSFS symbols;
    - runs `scripts/package_anykernel3.sh` to produce the AnyKernel3 ZIP,
      per-file SHA-256 sums, and `SHA256SUMS`;
-   - uploads the ZIP, kernel Image, `.config`, System.map, logs, dependency
-     metadata and SHA-256 evidence on success, or diagnostics on failure.
+   - uploads the ZIP, kernel Image, `.config`, System.map, logs, resource
+     monitor logs, dependency metadata and SHA-256 evidence on success, or
+     diagnostics on failure.
 Preflight success is not build success: the separate `formal-kernel-build` job
 must complete for an artifact to exist.
+## CI memory optimization
+Run `49418633267` was terminated with exit code 143 during the `LTO vmlinux.o`
+stage after source preparation, SukiSU/SUSFS integration, and config merge had
+succeeded. The build now uses a fixed `-j2` instead of `$(nproc)`, creates an
+opportunistic 8 GiB swap file before compilation, records an LTO config and
+runner resource snapshot in `resource-preflight.log` / `build-plan.json`, and
+samples memory, swap, disk and top RSS processes every 10 seconds into
+`resource-monitor.log`. All logs are retained in both success artifacts and
+failure diagnostics. No kernel source, SukiSU/SUSFS version, dependency lock,
+or kernel functional configuration is changed by this optimization.
 ## Ace 3 partition policy
 Verified from the LineageOS device configuration and `init/fstab.default`:
 - `BOARD_BOOT_HEADER_VERSION=4`, `BOARD_USES_GENERIC_KERNEL_IMAGE=true`,
