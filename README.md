@@ -7,7 +7,8 @@ The project is not yet build-ready. The Clang toolchain `clang-r596125` is
 verified (AOSP prebuilt commit
 `29182889399818f97baa65ea238c80e8117981eb`, `bin/clang` SHA-256
 `b50deb7c48633d03c02b15b6508d79768027e80422265d7a4a7f2f13d2f01d97`);
-the official SUSFS patch is still blocked pending source verification.
+the SUSFS production pin is still blocked, with a validated candidate patch
+recorded in `susfs.candidate`.
 Do not flash artifacts from this repository until dependencies, kernel build,
 and device validation have been recorded.
 

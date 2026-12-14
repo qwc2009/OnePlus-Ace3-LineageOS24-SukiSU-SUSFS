@@ -6,9 +6,11 @@ Repository HEAD at start of this configuration update:
 
 Clang (`clang-r596125`) is promoted to `verified` on 2026-12-14 using the
 official AOSP prebuilt project commit, binary SHA-256 digests, and an x86_64
-verification run. SUSFS remains `blocked`. No kernel tree was cloned, no SUSFS
-patch was applied, and no kernel compilation or flashing was performed.
-`build_enabled` remains `false`.
+verification run. SUSFS remains `blocked` as a production pin, but a validated
+candidate (official `gki-android13-5.15` commit with a rebased patch for
+5.15.227) is recorded under `susfs.candidate`. Temporary kernel and SukiSU
+checkouts were used only for patch applicability checks; no kernel compilation
+or flashing was performed. `build_enabled` remains `false`.
 
 ## SUSFS
 
@@ -30,36 +32,86 @@ The approved SukiSU-Nova source is `builtin-new` commit
 These are integration requirements, not proof that a particular patch is
 compatible with the locked Linux `5.15.227` tree.
 
-### Official patch source and blocking evidence
+### Official patch source and candidate integration (2026-12-14)
 
 The declared upstream is
 [`simonpunk/susfs4ksu` on GitLab](https://gitlab.com/simonpunk/susfs4ksu).
-Access attempts against that official hostname failed:
+Earlier on 2026-12-14 its host was not resolvable; a retry later the same day
+reached the official GitLab API and repository. Third-party mirrors were not
+needed and none were used.
+
+Resolved state (GitLab project id 56471372, public, default branch `master`):
+
+- Target branch: `gki-android13-5.15`
+- Branch head commit: `c3ab23fd300e98c7a6a35549043ce19fed93bc47`
+  - date: 2026-12-13T16:24:32+08:00, author: simonpunk
+  - title: "kernel & KernelSU: Sync with upstrea and update symbol list"
+  - parent: `5ce1171a03e2a165515e119222ad8f22f6d3046b`
+- `SUSFS_VERSION` in `kernel_patches/include/linux/susfs.h`: `v2.4.0`
+- Official files and SHA-256:
+  - `kernel_patches/50_add_susfs_in_gki-android13-5.15.patch`:
+    `9064f384079044997d118fc35afd90209d75bd50aef3a865b1133bd5414bf15c`
+  - `kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch`:
+    `c46d1f433d2faad127be0c2fe69c8ad902dbac612db47f5690ab955c83358336`
+  - `kernel_patches/fs/susfs.c`:
+    `660cba571005b52645801769e34b464745d1fbb15f32d3d06769f3b573715806`
+  - `kernel_patches/include/linux/susfs.h`:
+    `763a502a37c3ffa3807ba2cab46af31807b8bd87cccb86d12e552d0532a96573`
+  - `kernel_patches/include/linux/susfs_def.h`:
+    `e8a1cee4b41bcdce43998ae337e60fca9888b2f8bea47074fe3b3377220794d8`
+
+The official integration is two-sided:
+1. Kernel side: copy the three susfs source files into `fs/` and
+   `include/linux/`, then apply the kernel patch (28 files, 270 hunks).
+2. KernelSU side: apply `10_enable_susfs_for_ksu.patch` to upstream
+   `tiann/KernelSU`. This patch does **not** apply to SukiSU-Nova
+   `builtin-new`: its paths (`kernel/Kbuild`, `kernel/core/init.c`,
+   `kernel/hook/setuid_hook.h`, ...) do not exist in SukiSU-Nova. SukiSU-Nova
+   `builtin-new` already contains its own SUSFS support
+   (`kernel/extension/susfs_extension.c`, `#include <linux/susfs.h>` in
+   `kernel/kernel_includes.h`, `KSU_SUSFS`/`KSU_SUSFS_INLINE_HOOK` in
+   `kernel/Kconfig`), and all `susfs_*` symbols it references exist in SUSFS
+   v2.4.0. So no KernelSU-side patch is required for this project.
+
+Applicability check of the official kernel patch against the locked kernel
+`5d280e265c5e2f65ada832b386952b5f38d02c92`:
 
 ```text
-$ git ls-remote https://gitlab.com/simonpunk/susfs4ksu.git HEAD refs/heads/* refs/tags/*
-fatal: unable to access 'https://gitlab.com/simonpunk/susfs4ksu.git/': Could not resolve host: gitlab.com
-
-$ curl -I --connect-timeout 10 --resolve gitlab.com:443:172.65.251.78 https://gitlab.com/simonpunk/susfs4ksu
-curl: (28) Failed to connect to gitlab.com port 443 after 10002 ms: Timeout was reached
+$ git apply --check 50_add_susfs_in_gki-android13-5.15.patch
+error: patch failed: fs/namespace.c:1082
+error: patch failed: fs/stat.c:119
 ```
 
-A fresh reachability check on 2026-12-14 returned the same DNS error. No
-official ref, patch commit, path, or bytes could be authenticated. Third-party
-mirrors were not substituted.
+`patch -p1 --dry-run --fuzz=0` details: `fs/namespace.c` Hunk #8 FAILED at
+1289 (1/10); `fs/stat.c` Hunk #2 FAILED at 134 and Hunk #5 FAILED at 240
+(2/5). The remaining 26 files apply (some with line offsets). The three
+failures are context-only mismatches:
 
-The SUSFS dependency remains `blocked`: patch commit, path, digest, validated
-kernel, and validation log are all unset. Consequently neither
-`git apply --check` nor actual conflict/applicability analysis has been run
-against kernel commit `5d280e265c5e2f65ada832b386952b5f38d02c92`.
-`scripts/integrate_susfs.sh` provides a fail-closed framework for a future
-authenticated candidate or verified production patch: it checks the official
-repository URL, exact commit and SHA-256, runs `git apply --check`, applies the
-patch to an external kernel checkout, checks the expected SUSFS files, and
-writes the required configuration fragment. Candidate mode is validation-only
-and does not promote the production lock. With the current `candidate: null`,
-the helper exits before touching inputs. No SUSFS source, Kconfig, Makefile, or
-patch content has been fabricated or vendored.
+- `fs/namespace.c` clone_mnt: LineageOS clears
+  `(MNT_WRITE_HOLD|MNT_MARKED|MNT_INTERNAL|MNT_UMOUNT)` instead of
+  `(MNT_WRITE_HOLD|MNT_MARKED|MNT_INTERNAL)`.
+- `fs/stat.c` vfs_getattr_nosec: LineageOS has `IS_VERITY()` and
+  `STATX_ATTR_VERITY` context.
+- `fs/stat.c` vfs_statx: LineageOS has `if (error) goto out_path;` after
+  `vfs_getattr(...)`.
+
+The candidate keeps all LineageOS code and inserts the SUSFS blocks at the
+matching anchors. The rebased patch, with the three official SUSFS files
+bundled as new files, is at
+`patches/susfs/50_add_susfs_in_gki-android13-5.15-lineage-5.15.227.patch`
+(SHA-256
+`8052f3f14398fed50bf81e526eb66e38c3aec45c8e5aef33fd9ae9e53b396e03`; 31 files,
++5796/-5). On a pristine checkout of the locked kernel it passes
+`git apply --check`, `git apply`, and `patch -p1 --dry-run --fuzz=0 --reverse`
+with 0 failures. Full evidence:
+[`docs/validation/susfs-candidate-integration.log`](validation/susfs-candidate-integration.log).
+
+The production dependency remains `blocked`: `susfs.status`,
+`susfs.official_repository_reference`, `susfs.patch_commit`, `susfs.patch_path`,
+`susfs.patch_sha256`, `susfs.validated_kernel`, and `susfs.validation_log` stay
+unset/null until a promotion review. The validated candidate is stored in
+`susfs.candidate` and is validation-only. No SUSFS content was fabricated or
+vendored outside the official upstream.
 
 ## Clang
 
@@ -167,11 +219,25 @@ blobs with SHA-256 verification instead of resumable archive download.
 `locks/dependencies.json` records the Clang target as `clang-r596125` with
 `status: verified`, the pinned `source_commit`, the `clang-r596125` subtree,
 the `bin/clang` and `bin/clang-22` SHA-256 digests, the verified version and
-output pattern, and the validation log path. SUSFS is a formal project target
-but currently has neither a production patch pin nor candidate.
+output pattern, and the validation log path. SUSFS remains a formal project
+target with `status: blocked`; its validated candidate is recorded in
+`susfs.candidate` (official commit `c3ab23fd...`, candidate patch path and
+SHA-256, `ksu_side_mode: builtin`, rebased hunk list, validation log).
 `scripts/verify_dependencies.sh` validates the LineageOS release selection and
 refuses incomplete verified pins. The formal build gate remains
 `build_enabled=false` because SUSFS is still blocked.
+
+`scripts/integrate_susfs.sh` now handles the two-sided integration explicitly:
+in candidate mode it applies the repository-local rebased patch (after SHA-256
+verification) to the kernel checkout, verifies the required `fs/susfs.c`,
+`include/linux/susfs.h`, and `include/linux/susfs_def.h` exist, and handles the
+SukiSU side by `ksu_side_mode`:
+- `builtin`: verifies the SukiSU-Nova checkout has the builtin SUSFS support
+  (`kernel/extension/susfs_extension.c`, `linux/susfs.h` include, `KSU_SUSFS`
+  Kconfig) and applies no KernelSU patch;
+- `patch`: applies a repository-local KSU patch after SHA-256 verification.
+It still writes the required config fragment and refuses to touch a kernel
+checkout not at the locked commit.
 
 `scripts/prepare_kernel_sources.sh` exits before source operations while the
 build gate is false. Once dependencies are verified and the gate is explicitly
@@ -182,5 +248,6 @@ integrates the pinned builtin SukiSU source. It does not configure a final
 
 ShellCheck and actionlint were unavailable in the current environment. Shell
 syntax, JSON, dependency preflight, and Git whitespace checks are run
-separately. No SUSFS patch or kernel compilation test is claimed; the Clang
+separately. SUSFS verification is limited to patch applicability checks on
+temporary checkouts; no kernel compilation or flashing is claimed. The Clang
 runtime check is limited to the recorded `clang --version` run above.

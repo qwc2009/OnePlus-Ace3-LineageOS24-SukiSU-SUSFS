@@ -145,6 +145,7 @@ target still require validation. There has been no device-side check.
 | LineageOS manifest | `LineageOS/android` `lineage-24.0` at `8f999e214b9134cad51f34ff78ac62cb9c1db8a1` | Manifest lists AOSP Clang prebuilt |
 | LineageOS build/Soong | `LineageOS/android_build_soong` at `e25cd8c9937ec7a739a209a310986064d4785dce` | Fallback `ClangDefaultVersion` is `clang-r584948`; release flags may override it |
 | LineageOS vendor build | `LineageOS/android_vendor_lineage` at `be774b63454706df377dffaeaa2f55a06a4ecb72` | `cp2a` release flag selects `clang-r596125`; the device kernel Make path uses this version |
+| SUSFS candidate | `simonpunk/susfs4ksu` `gki-android13-5.15` at `c3ab23fd300e98c7a6a35549043ce19fed93bc47` (v2.4.0) | Kernel patch rebased for 5.15.227; candidate patch SHA-256 `8052f3f14398fed50bf81e526eb66e38c3aec45c8e5aef33fd9ae9e53b396e03`; applies cleanly; not promoted |
 | AOSP Clang prebuilt | `platform/prebuilts/clang/host/linux-x86` tag `android-17.0.0_r1` at `29182889399818f97baa65ea238c80e8117981eb` (`clang-r596125` subtree `95fa94380c2c7cc6632328f2bd9c39a8fdad9d31`) | `bin/clang` SHA-256 `b50deb7c48633d03c02b15b6508d79768027e80422265d7a4a7f2f13d2f01d97`; `clang --version` verified in run 49337240432 |
 | `actions/checkout` | `11d5960a326750d5838078e36cf38b85af677262` | Pinned in the upstream watcher |
 | `actions/upload-artifact` | `ea165f8d65b6e75b540449e92b4886f43607fa02` | Pinned in the upstream watcher |
@@ -154,10 +155,19 @@ workflow and packaging patterns.
 
 ## Unresolved gates
 
-1. **SUSFS source pin:** SukiSU's integration requires the upstream
-   `simonpunk/susfs4ksu` patch. The GitLab host could not be resolved from this
-   environment, so no patch commit SHA, patch contents, or conflict result
-   could be verified. No SUSFS integration is claimed.
+1. **SUSFS source pin (candidate validated, not promoted):** the official
+   `simonpunk/susfs4ksu` GitLab branch `gki-android13-5.15` (commit
+   `c3ab23fd300e98c7a6a35549043ce19fed93bc47`, SUSFS v2.4.0) was resolved on
+   2026-12-14. The official kernel patch fails on kernel 5.15.227 at 3 hunks
+   (fs/namespace.c #8, fs/stat.c #2 and #5) due to LineageOS context
+   differences; a rebased candidate patch
+   (`patches/susfs/50_add_susfs_in_gki-android13-5.15-lineage-5.15.227.patch`,
+   SHA-256 `8052f3f14398fed50bf81e526eb66e38c3aec45c8e5aef33fd9ae9e53b396e03`)
+   applies cleanly to the locked kernel. SukiSU-Nova `builtin-new` already has
+   builtin SUSFS support, and the official KernelSU patch does not apply to its
+   source layout. The candidate is recorded in `susfs.candidate`; the
+   production pin remains `blocked` pending promotion review and build
+   evidence.
 2. **Compiler pin (resolved):** the standard LineageOS device kernel Make
    path resolves the `cp2a` release flag to `clang-r596125`; `clang-r584948`
    is the Soong fallback, not the selected release version. The locked

@@ -1,0 +1,132 @@
+# SUSFS candidate integration validation log
+
+Date (UTC): 2026-12-14
+Repository: qwc2009/OnePlus-Ace3-LineageOS24-SukiSU-SUSFS
+Locked kernel: LineageOS/android_kernel_oneplus_sm8550 @ 5d280e265c5e2f65ada832b386952b5f38d02c92 (Linux 5.15.227)
+Locked SukiSU: SukiSU-Nova/SukiSU-Nova builtin-new @ 5a3ec4145059ed2c4f22c70a16a28a616e104c33
+
+## 1. Official SUSFS repository (GitLab reachable on 2026-12-14)
+
+- Project: https://gitlab.com/simonpunk/susfs4ksu (project id 56471372, public)
+- Default branch: master
+- Target branch: gki-android13-5.15
+- Branch head commit: c3ab23fd300e98c7a6a35549043ce19fed93bc47
+  - date: 2026-12-13T16:24:32+08:00
+  - author: simonpunk
+  - title: "kernel & KernelSU: Sync with upstrea and update symbol list"
+  - parent: 5ce1171a03e2a165515e119222ad8f22f6d3046b
+  - message references tiann/KernelSU commit 825a389b6880bfdd483ab80e2d5949d0456162e0
+- SUSFS_VERSION in kernel_patches/include/linux/susfs.h: v2.4.0
+
+Branch listing query: GET https://gitlab.com/api/v4/projects/56471372/repository/branches?per_page=100
+
+## 2. Official files fetched (blob content from branch gki-android13-5.15)
+
+| Path | Size | SHA-256 |
+| --- | --- | --- |
+| README.md | 7058 | e5b8c8a2cdeefb99a075a863b9cb33236e33dd50a357caa85e0b3960d5047a57 |
+| kernel_patches/50_add_susfs_in_gki-android13-5.15.patch | 123928 | 9064f384079044997d118fc35afd90209d75bd50aef3a865b1133bd5414bf15c |
+| kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch | 155118 | c46d1f433d2faad127be0c2fe69c8ad902dbac612db47f5690ab955c83358336 |
+| kernel_patches/fs/susfs.c | 87066 | 660cba571005b52645801769e34b464745d1fbb15f32d3d06769f3b573715806 |
+| kernel_patches/include/linux/susfs.h | 8744 | 763a502a37c3ffa3807ba2cab46af31807b8bd87cccb86d12e552d0532a96573 |
+| kernel_patches/include/linux/susfs_def.h | 5982 | e8a1cee4b41bcdce43998ae337e60fca9888b2f8bea47074fe3b3377220794d8 |
+
+The official integration model is three-part:
+1. copy kernel_patches/fs/susfs.c into fs/ and kernel_patches/include/linux/susfs.h + susfs_def.h into include/linux/;
+2. apply kernel_patches/50_add_susfs_in_gki-android13-5.15.patch to the kernel tree (28 files, 270 hunks);
+3. apply kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch to upstream KernelSU source (32 files, 222 hunks).
+
+## 3. Official kernel patch vs locked kernel 5.15.227
+
+Command:
+```
+cd <kernel checkout at 5d280e265c5e2f65ada832b386952b5f38d02c92>
+git apply --check kernel_patches/50_add_susfs_in_gki-android13-5.15.patch
+```
+
+Result: FAILED (exit 1) with 2 files failing:
+
+```
+error: patch failed: fs/namespace.c:1082
+error: fs/namespace.c: patch does not apply
+error: patch failed: fs/stat.c:119
+error: fs/stat.c: patch does not apply
+```
+
+`patch -p1 --dry-run --fuzz=0` hunk summary:
+- fs/namespace.c: 10 hunks, Hunk #8 FAILED at 1289 (1 of 10 failed)
+- fs/stat.c: 5 hunks, Hunk #2 FAILED at 134 and Hunk #5 FAILED at 240 (2 of 5 failed)
+- remaining 26 files applied (several with line offsets; no other hunk failed)
+
+Conflict root causes (context only; no semantic incompatibility):
+1. fs/namespace.c hunk #8 (clone_mnt):
+   patch context: `mnt->mnt.mnt_flags &= ~(MNT_WRITE_HOLD|MNT_MARKED|MNT_INTERNAL);`
+   locked kernel:  `mnt->mnt.mnt_flags &= ~(MNT_WRITE_HOLD|MNT_MARKED|MNT_INTERNAL|MNT_UMOUNT);`
+   -> LineageOS kernel adds MNT_UMOUNT to the clear mask. Rebase inserts the SUSFS block after the
+      LineageOS line unchanged.
+2. fs/stat.c hunk #2 (vfs_getattr_nosec):
+   locked kernel has an extra `STATX_ATTR_VERITY` entry in attributes_mask and `IS_VERITY()` handling,
+   so the surrounding context differs from the GKI tree the patch was generated against.
+   Rebase inserts the SUSFS block at the same anchor (`mnt_userns = mnt_user_ns(path->mnt);`) and
+   keeps the LineageOS code unchanged.
+3. fs/stat.c hunk #5 (vfs_statx):
+   locked kernel has `if (error) goto out_path;` after `vfs_getattr(...)`; official GKI patch context
+   has no such line. Rebase keeps the LineageOS error check and places the SUSFS `goto bypass_orig_flow`
+   block after it, before `stat->mnt_id = ...`.
+
+## 4. Rebased candidate patch
+
+File: patches/susfs/50_add_susfs_in_gki-android13-5.15-lineage-5.15.227.patch
+SHA-256: 8052f3f14398fed50bf81e526eb66e38c3aec45c8e5aef33fd9ae9e53b396e03
+Content: official 28-file kernel patch + the 3 official SUSFS source files added as new files
+(fs/susfs.c, include/linux/susfs.h, include/linux/susfs_def.h) + 3 context rebases listed above.
+Stat: 31 files changed, 5796 insertions(+), 5 deletions(-)
+
+Validation on a pristine checkout of 5d280e265c5e2f65ada832b386952b5f38d02c92:
+```
+git apply --check patches/susfs/...lineage-5.15.227.patch   # exit 0
+git apply patches/susfs/...lineage-5.15.227.patch           # exit 0
+patch -p1 --dry-run --fuzz=0 --reverse < candidate.patch    # exit 0, 0 FAILED
+```
+No LineageOS code was deleted to make the patch pass.
+
+## 5. KernelSU / SukiSU-Nova side
+
+Official KernelSU patch (kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch) tested against
+SukiSU-Nova builtin-new @ 5a3ec4145059ed2c4f22c70a16a28a616e104c33:
+
+```
+git apply --check 10_enable_susfs_for_ksu.patch    # exit 1
+```
+Failure summary:
+- missing files: kernel/Kbuild, kernel/core/init.c, kernel/hook/setuid_hook.h
+- hunk failures across kernel/Kconfig, kernel/Makefile, kernel/feature/*, kernel/hook/*,
+  kernel/policy/*, kernel/preinit/*, kernel/runtime/*, kernel/selinux/*, kernel/sulog/*,
+  kernel/supercall/* (32 files)
+Reason: the patch targets the upstream tiann/KernelSU tree layout, which SukiSU-Nova does not use.
+
+SukiSU-Nova builtin-new already contains its own SUSFS support:
+- kernel/Kconfig: KSU_SUSFS, KSU_SUSFS_INLINE_HOOK and SUSFS feature configs
+- kernel/kernel_includes.h: `#ifdef CONFIG_KSU_SUSFS` -> `#include <linux/susfs.h>` and `<linux/susfs_def.h>`
+- kernel/extension/susfs_extension.c/.h: SukiSU extension interface for susfs
+- kernel/Makefile: reads SUSFS_VERSION from include/linux/susfs.h
+- kernel/hook/setuid_hook.c, kernel/feature/sucompat.c, kernel/feature/adb_root.c, kernel/selinux/*:
+  inline-hook call sites using susfs_* helpers
+
+Symbol check: all susfs_* identifiers referenced by SukiSU-Nova were searched in the official
+v2.4.0 headers/sources and found there, except self-defined SukiSU names
+(susfs_extension*, susfs_current_sid static inline in kernel/selinux/selinux.c, etc.).
+=> SukiSU-Nova requires NO KernelSU-side patch; only the kernel-side SUSFS sources/patch are needed.
+
+## 6. Required configuration
+
+From SukiSU-Nova Kconfig / existing lock:
+- CONFIG_KSU=y
+- CONFIG_KSU_SUSFS=y
+- CONFIG_KSU_SUSFS_INLINE_HOOK=y
+
+## 7. Status
+
+Candidate recorded in locks/dependencies.json under susfs.candidate.
+susfs.status remains "blocked" (not promoted to verified), build_enabled remains false.
+No kernel compilation or flashing was performed.
