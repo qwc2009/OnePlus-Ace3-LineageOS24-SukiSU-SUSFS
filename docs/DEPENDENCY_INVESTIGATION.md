@@ -4,9 +4,11 @@ Investigation date: 2026-12-14
 Repository HEAD at start of this configuration update:
 `b601a8cea3008b361656ea9ee3143a4a37292e7c`
 
-Neither dependency is promoted to `verified`. No kernel tree was cloned, no
-patch was applied, no compiler binary was downloaded, and no compilation or
-flashing was performed. `build_enabled` remains `false`.
+Clang (`clang-r596125`) is promoted to `verified` on 2026-12-14 using the
+official AOSP prebuilt project commit, binary SHA-256 digests, and an x86_64
+verification run. SUSFS remains `blocked`. No kernel tree was cloned, no SUSFS
+patch was applied, and no kernel compilation or flashing was performed.
+`build_enabled` remains `false`.
 
 ## SUSFS
 
@@ -102,32 +104,74 @@ patch content has been fabricated or vendored.
   applicability to this project and that script's external Clang override
   behavior remain unverified.
 
-### Official toolchain access and pending evidence
+### Verified official toolchain evidence
 
 The official project URL from the manifest is
 [`platform/prebuilts/clang/host/linux-x86`](https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86).
-The official AOSP remote was unreachable:
+On 2026-12-14 the Gitiles endpoint was reached and resolved:
 
 ```text
 $ git ls-remote https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 refs/tags/android-17.0.0_r1
-fatal: unable to access 'https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/': Could not resolve host: android.googlesource.com
+e7a1fa9e953f2d3ffba29f1436e9124977df813c	refs/tags/android-17.0.0_r1
+$ git rev-parse 'android-17.0.0_r1^{commit}'
+29182889399818f97baa65ea238c80e8117981eb
+$ git rev-parse HEAD:clang-r596125
+95fa94380c2c7cc6632328f2bd9c39a8fdad9d31
 ```
 
-A fresh check on 2026-12-14 returned the same DNS failure. The manifest tag
-is a ref name, not the requested project Commit SHA. No SHA was inferred from
-the tag name, no third-party mirror was treated as official, and no prebuilt
-binary was obtained. The target version and expected path are recorded, but
-the official project Commit SHA, binary SHA-256, and Ubuntu `clang --version`
-output remain pending. The Clang dependency remains `blocked`.
+- Tag object: `e7a1fa9e953f2d3ffba29f1436e9124977df813c`.
+- Peeled commit: `29182889399818f97baa65ea238c80e8117981eb`
+  (`Android Build Coastguard Worker`, 2026-04-29, merge of cherry-picks into
+  `26Q2-release`).
+- `clang-r596125` subtree: `95fa94380c2c7cc6632328f2bd9c39a8fdad9d31`.
+- `clang-r596125/AndroidVersion.txt`: `22.0.2` / `based on r596125`.
+- `clang-r596125/BUILD_INFO`: `bid` `15071444`, branch
+  `git_llvm-r596125-release`.
+- `clang-r596125/bin/clang` is the AOSP compiler wrapper (Go), git blob
+  `f7f58e29c7c1e891d69f7507b9c3502b642867dd`, SHA-256
+  `b50deb7c48633d03c02b15b6508d79768027e80422265d7a4a7f2f13d2f01d97`.
+  It executes `clang-real`, which is a symlink to `clang-22`.
+- `clang-r596125/bin/clang-22` is the compiler payload, git blob
+  `2229bf19967f636a422e959c7d7b989edda748bf`, SHA-256
+  `28774967e08984bbe8a54a07a4b40af0160881a2f777fa780fe3afa33c0775c8`.
+
+Runtime verification ran in GitHub Actions
+`.github/workflows/verify-clang.yml` (`workflow_dispatch`, `ubuntu-24.04`,
+`x86_64`), run
+[49337240432](https://github.com/qwc2009/OnePlus-Ace3-LineageOS24-SukiSU-SUSFS/actions/runs/49337240432).
+The runner downloaded the two Gitiles blobs, checked both SHA-256 digests and
+recorded the version output:
+
+```text
+Android (15071444, +pgo, +bolt, +lto, +mlgo, based on r596125) clang version 22.0.2 (https://android.googlesource.com/toolchain/llvm-project de03d430485c884861198b25459851f429cbdbad)
+Target: x86_64-unknown-linux-gnu
+Thread model: posix
+InstalledDir: /tmp/tc
+```
+
+The full log is stored at
+[`docs/validation/clang-r596125-verification.log`](validation/clang-r596125-verification.log).
+The `llvm-project` revision in the version string matches the
+`toolchain/llvm-project` revision recorded in `BUILD_INFO`. The local
+environment is `aarch64`, so the `x86_64` clang binary cannot be executed
+locally; the CI runner provides the `x86_64` execution environment.
+
+The full subtree archive URL is
+`https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/android-17.0.0_r1/clang-r596125.tar.gz`.
+That endpoint sends a chunked response without `Content-Length` and rejects
+byte-range requests, so the pinned reproducibility path uses per-file Gitiles
+blobs with SHA-256 verification instead of resumable archive download.
 
 ## Lock and script behavior
 
-`locks/dependencies.json` records the Clang target as `clang-r596125`, leaves
-its unverified source Commit and binary SHA-256 as `null`, and keeps
-`candidate_version` separate. SUSFS is a formal project target but currently
-has neither a production patch pin nor candidate. `scripts/verify_dependencies.sh`
-validates the LineageOS release selection and refuses incomplete verified pins.
-The formal build gate remains `build_enabled=false`.
+`locks/dependencies.json` records the Clang target as `clang-r596125` with
+`status: verified`, the pinned `source_commit`, the `clang-r596125` subtree,
+the `bin/clang` and `bin/clang-22` SHA-256 digests, the verified version and
+output pattern, and the validation log path. SUSFS is a formal project target
+but currently has neither a production patch pin nor candidate.
+`scripts/verify_dependencies.sh` validates the LineageOS release selection and
+refuses incomplete verified pins. The formal build gate remains
+`build_enabled=false` because SUSFS is still blocked.
 
 `scripts/prepare_kernel_sources.sh` exits before source operations while the
 build gate is false. Once dependencies are verified and the gate is explicitly
@@ -138,4 +182,5 @@ integrates the pinned builtin SukiSU source. It does not configure a final
 
 ShellCheck and actionlint were unavailable in the current environment. Shell
 syntax, JSON, dependency preflight, and Git whitespace checks are run
-separately. No actual patch or toolchain runtime test is claimed.
+separately. No SUSFS patch or kernel compilation test is claimed; the Clang
+runtime check is limited to the recorded `clang --version` run above.

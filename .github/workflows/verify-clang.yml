@@ -13,32 +13,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
-      - name: Read locked Clang provenance
-        run: |
-          set -euo pipefail
-          jq '.clang' locks/dependencies.json
-
       - name: Download pinned clang driver wrapper and clang-22 binary
         run: |
           set -euo pipefail
-          base='https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/refs/tags/android-17.0.0_r1/clang-r596125/bin'
+          rev="$(jq -er '.clang.manifest_revision' locks/dependencies.json | sed 's#^refs/tags/##')"
+          name="$(jq -er '.clang.name' locks/dependencies.json)"
+          base="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/refs/tags/${rev}/${name}/bin"
           mkdir -p /tmp/tc
           curl -fsSL --retry 5 --retry-delay 5 -o /tmp/clang.b64 "${base}/clang?format=TEXT"
           base64 -d /tmp/clang.b64 > /tmp/tc/clang
           curl -fsSL --retry 5 --retry-delay 5 -o /tmp/clang-22.b64 "${base}/clang-22?format=TEXT"
           base64 -d /tmp/clang-22.b64 > /tmp/tc/clang-22
           chmod +x /tmp/tc/clang /tmp/tc/clang-22
-          ln -sf clang-22 /tmp/tc/clang-real
+          ln -sf "$(jq -er '.clang.clang_real_symlink_target' locks/dependencies.json)" /tmp/tc/clang-real
           echo "clang_sha256=$(sha256sum /tmp/tc/clang | cut -d' ' -f1)"
           echo "clang22_sha256=$(sha256sum /tmp/tc/clang-22 | cut -d' ' -f1)"
 
-      - name: Verify pinned digests
+      - name: Verify pinned digests against lock
         run: |
           set -euo pipefail
-          echo "b50deb7c48633d03c02b15b6508d79768027e80422265d7a4a7f2f13d2f01d97  /tmp/tc/clang" | sha256sum -c -
-          echo "28774967e08984bbe8a54a07a4b40af0160881a2f777fa780fe3afa33c0775c8  /tmp/tc/clang-22" | sha256sum -c -
+          echo "$(jq -er '.clang.binary_sha256' locks/dependencies.json)  /tmp/tc/clang" | sha256sum -c -
+          echo "$(jq -er '.clang.driver_sha256' locks/dependencies.json)  /tmp/tc/clang-22" | sha256sum -c -
 
-      - name: Verify Clang version output
+      - name: Verify Clang version output against lock
         run: |
           set -euo pipefail
           /tmp/tc/clang --version | tee /tmp/clang-version.txt
+          grep -Eq "$(jq -er '.clang.version_output_pattern' locks/dependencies.json)" /tmp/clang-version.txt
+          echo VERSION_PATTERN_MATCHED
