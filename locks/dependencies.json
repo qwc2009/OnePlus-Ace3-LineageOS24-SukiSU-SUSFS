@@ -4,7 +4,8 @@
   "kernel": {
     "repository": "https://github.com/LineageOS/android_kernel_oneplus_sm8550",
     "branch": "lineage-24.0",
-    "commit": "5d280e265c5e2f65ada832b386952b5f38d02c92"
+    "commit": "5d280e265c5e2f65ada832b386952b5f38d02c92",
+    "version": "5.15.227"
   },
   "device": {
     "repository": "https://github.com/LineageOS/android_device_oneplus_astonc",
@@ -33,19 +34,36 @@
   },
   "susfs": {
     "status": "blocked",
-    "official_repository": null,
+    "official_repository": "https://gitlab.com/simonpunk/susfs4ksu",
     "official_repository_reference": null,
     "patch_commit": null,
     "patch_path": null,
+    "patch_sha256": null,
+    "validated_kernel": null,
+    "validation_log": null,
     "reason": "Official susfs4ksu GitLab host did not resolve in the current environment"
   },
   "clang": {
     "name": "clang-r584948",
     "status": "blocked",
-    "manifest_ref": "android-17.0.0_r1",
+    "repository": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86",
+    "manifest_project_path": "prebuilts/clang/host/linux-x86",
+    "manifest_remote": "aosp",
+    "manifest_revision": "refs/tags/android-17.0.0_r1",
+    "lineage_manifest_commit": "8f999e214b9134cad51f34ff78ac62cb9c1db8a1",
+    "soong_commit": "e25cd8c9937ec7a739a209a310986064d4785dce",
+    "soong_default_version": "clang-r584948",
+    "kernel_build_config": "build.config.constants",
+    "kernel_build_config_branch": "android13-5.15",
+    "kernel_build_config_commit": "5d280e265c5e2f65ada832b386952b5f38d02c92",
+    "kernel_configured_version": "r450784e",
     "source_commit": null,
+    "binary_path": null,
     "binary_sha256": null,
-    "reason": "Exact AOSP prebuilt commit and binary digest not verified"
+    "verified_version": null,
+    "version_output_pattern": null,
+    "validation_log": null,
+    "reason": "Official AOSP project commit and binary are inaccessible; Soong defaults to clang-r584948 while the locked Qualcomm kernel build config selects r450784e"
   },
   "anykernel3": {
     "repository": "https://github.com/osm0sis/AnyKernel3",

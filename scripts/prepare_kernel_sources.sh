@@ -104,6 +104,10 @@ susfs_source="${WORKDIR}/SUSFS"
 susfs_patch="${WORKDIR}/susfs-5.15.227.patch"
 patch_path="$(jq -er '.susfs.patch_path' "${LOCK}")"
 patch_sha256="$(jq -er '.susfs.patch_sha256' "${LOCK}")"
+if [[ "${patch_path}" == /* || "/${patch_path}/" == *"/../"* ]]; then
+  echo "::error::SUSFS patch_path must remain inside its pinned repository"
+  exit 1
+fi
 if [[ ! "${patch_sha256}" =~ ^[0-9a-f]{64}$ ]]; then
   echo "::error::Invalid SUSFS patch SHA-256 in dependency lock"
   exit 1
@@ -168,7 +172,8 @@ test -f "${sukisu_source}/kernel/Kconfig"
 test "$(git -C "${sukisu_source}" rev-parse HEAD)" = "$(jq -er '.sukisu.commit' "${LOCK}")"
 clang_binary="$(jq -er '.clang.binary_path' "${LOCK}")"
 clang_sha256="$(jq -er '.clang.binary_sha256' "${LOCK}")"
-if [[ ! "${clang_sha256}" =~ ^[0-9a-f]{64}$ || ! -f "${WORKDIR}/clang/${clang_binary}" ]]; then
+if [[ "${clang_binary}" == /* || "/${clang_binary}/" == *"/../"* ||
+  ! "${clang_sha256}" =~ ^[0-9a-f]{64}$ || ! -x "${WORKDIR}/clang/${clang_binary}" ]]; then
   echo "::error::Locked Clang binary path or digest is invalid"
   exit 1
 fi
@@ -177,13 +182,21 @@ if [[ "${actual_clang_sha256}" != "${clang_sha256}" ]]; then
   echo "::error::Clang binary digest mismatch: expected ${clang_sha256}, got ${actual_clang_sha256}"
   exit 1
 fi
+clang_version_output="$("${WORKDIR}/clang/${clang_binary}" --version)"
+clang_version_pattern="$(jq -er '.clang.version_output_pattern' "${LOCK}")"
+if ! grep -Eq "${clang_version_pattern}" <<<"${clang_version_output}"; then
+  echo "::error::Clang --version output did not match the verified lock pattern"
+  printf '%s\n' "${clang_version_output}"
+  exit 1
+fi
 
-python3 - "${ROOT}" "${WORKDIR}" <<'PY'
+python3 - "${ROOT}" "${WORKDIR}" "${clang_version_output}" <<'PY'
 import json
 import sys
 from pathlib import Path
 
-root, workdir = map(Path, sys.argv[1:])
+root, workdir = map(Path, sys.argv[1:3])
+clang_version_output = sys.argv[3]
 lock = json.loads((root / "locks/dependencies.json").read_text())
 report = {
     "mode": "source-preparation-only",
@@ -204,6 +217,7 @@ report = {
         "applied": True,
     },
     "clang": lock["clang"],
+    "clang_version_output": clang_version_output,
     "anykernel3": lock["anykernel3"],
     "workdir": str(workdir),
 }

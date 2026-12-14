@@ -8,6 +8,7 @@ until the pinned SUSFS patch, compiler revision, kernel build, and device
 validation have been recorded.
 
 - [Source audit and verified upstream revisions](docs/SOURCE_AUDIT.md)
+- [SUSFS and Clang dependency investigation](docs/DEPENDENCY_INVESTIGATION.md)
 - [SukiSU-Nova upstream tracking and promotion](docs/UPSTREAM_TRACKING.md)
 - [Formal build workflow design](docs/BUILD_DESIGN.md)
 

@@ -2,6 +2,9 @@
 
 Audit date: 2026-12-14
 
+The detailed dependency provenance attempts and raw network failures are
+recorded in [DEPENDENCY_INVESTIGATION.md](DEPENDENCY_INVESTIGATION.md).
+
 ## Status
 
 The source audit is in progress. This records verified source revisions and
@@ -155,9 +158,12 @@ workflow and packaging patterns.
    could be verified. No SUSFS integration is claimed.
 2. **Compiler pin:** the LineageOS manifest at
    `LineageOS/android:lineage-24.0` selects AOSP tag `android-17.0.0_r1`, and
-   LineageOS build/Soong pins `clang-r584948`. The AOSP Gitiles host could not
-   be resolved here, so the exact prebuilt commit SHA and binary digest are not
-   verified.
+   LineageOS build/Soong selects `clang-r584948`. However, the locked kernel's
+   `build.config.constants` sets `CLANG_VERSION=r450784e`, and
+   `build.config.common` uses that value to construct its compiler path. The
+   AOSP Gitiles host could not be resolved, so the actual AOSP project Commit
+   SHA, selected binary, digest, and runtime version are not verified. Do not
+   treat Soong's default name as proof of the kernel build toolchain.
 3. **Manager runtime compatibility:** the official manager certificate matches
    the kernel's expected certificate, but the pinned kernel-only branch has no
    manager source or successful upstream CI. Runtime API compatibility still
