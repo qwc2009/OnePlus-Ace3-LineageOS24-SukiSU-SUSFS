@@ -20,8 +20,11 @@ The initial production and tracking refs are stored in
 `.github/workflows/sukisu-upstream-watch.yml` runs weekly and can also be
 started manually for either official branch. When it sees a different SHA, it
 creates `upstream/sukisu-<branch>-<12-char-sha>` and a draft PR containing the candidate
-lock/report. The production pin is not modified. Each run also uploads the
-upstream commit, workflow-run, and check-run evidence.
+lock/report. It verifies the candidate branch changes only
+`locks/sukisu-candidate.json` and that the formal `locks/sukisu.json` stays
+unchanged. The production pin is not modified and the draft candidate PR cannot
+auto-promote. Each run also uploads the upstream commit, workflow-run, and
+check-run evidence.
 
 ## Candidate isolation and validation
 
@@ -53,6 +56,8 @@ overwrite candidate evidence or move a tag to simulate rollback.
 
 The current repository does not yet have the verified SUSFS SHA or exact Clang
 prebuilt SHA required to execute the candidate build gate. The audit is
-recorded in [SOURCE_AUDIT.md](SOURCE_AUDIT.md). Until those are resolved and a
-baseline build workflow exists, a candidate branch is an evidence/validation
-record only and must not be promoted.
+recorded in [SOURCE_AUDIT.md](SOURCE_AUDIT.md). The dependency verifier checks
+the fixed commit objects, not whether the current upstream branch heads equal
+those lock SHAs. Until the missing dependencies are resolved and a formal build
+executor is reviewed and enabled, candidate branches are evidence records only
+and must not be promoted.

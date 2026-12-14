@@ -166,9 +166,10 @@ workflow and packaging patterns.
    composition, but actual partition naming/slot behavior and restore procedure
    have not been checked on a PJE110 device.
 5. **Candidate build automation:** the upstream watcher records and isolates
-   candidate commits, but the kernel build/promotion gate is not active until
-   the missing compiler and SUSFS pins are verified and the baseline build
-   pipeline is implemented.
+   candidate commits without changing the production pin. The dependency
+   verifier now checks fixed Commit objects rather than comparing them with
+   moving branch heads. The formal build job remains disabled until the missing
+   compiler and SUSFS pins are verified and a reviewed build executor exists.
 
 Do not enable SUSFS, publish a claimed successful integrated build, or produce
 an installer until the relevant gates have passing build evidence.

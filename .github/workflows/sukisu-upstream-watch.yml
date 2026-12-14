@@ -158,10 +158,39 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git checkout -b "$candidate_branch"
             git add locks/sukisu-candidate.json
+            changed_files="$(git diff --cached --name-only)"
+            if [[ "$changed_files" != "locks/sukisu-candidate.json" ]] ||
+              ! git diff --cached --quiet -- locks/sukisu.json; then
+              echo "::error::Candidate update must not modify the production SukiSU pin"
+              exit 1
+            fi
             git commit \
               -m "Track SukiSU-Nova ${UPSTREAM_BRANCH} candidate ${short_sha}" \
               -m "Co-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>"
             git push origin "HEAD:refs/heads/${candidate_branch}"
+          fi
+
+          git fetch origin "refs/heads/${candidate_branch}:refs/remotes/origin/${candidate_branch}"
+          git diff --quiet "origin/${DEFAULT_BRANCH}" "origin/${candidate_branch}" -- locks/sukisu.json || {
+            echo "::error::Candidate branch attempts to change the production SukiSU pin"
+            exit 1
+          }
+          candidate_files="$(git diff --name-only "origin/${DEFAULT_BRANCH}...origin/${candidate_branch}")"
+          if [[ "$candidate_files" != "locks/sukisu-candidate.json" ]]; then
+            echo "::error::Candidate branch contains changes outside locks/sukisu-candidate.json"
+            exit 1
+          fi
+          candidate_sha="$(git show "origin/${candidate_branch}:locks/sukisu-candidate.json" | jq -er '.candidate.commit')"
+          if [[ "$candidate_sha" != "$UPSTREAM_SHA" ]]; then
+            echo "::error::Candidate branch SHA mismatch: expected $UPSTREAM_SHA, got $candidate_sha"
+            exit 1
+          fi
+          candidate_source_branch="$(git show "origin/${candidate_branch}:locks/sukisu-candidate.json" | jq -er '.candidate.branch')"
+          candidate_production_sha="$(git show "origin/${candidate_branch}:locks/sukisu-candidate.json" | jq -er '.production_commit')"
+          production_sha="$(jq -er '.production.commit' locks/sukisu.json)"
+          if [[ "$candidate_source_branch" != "$UPSTREAM_BRANCH" || "$candidate_production_sha" != "$production_sha" ]]; then
+            echo "::error::Candidate metadata does not match the requested upstream branch or current production pin"
+            exit 1
           fi
 
           if [[ "$(gh pr list --state all --head "$candidate_branch" --json number --jq 'length')" == "0" ]]; then
@@ -170,7 +199,7 @@ jobs:
               --base "$DEFAULT_BRANCH" \
               --head "$candidate_branch" \
               --title "SukiSU-Nova ${UPSTREAM_BRANCH} candidate ${short_sha}" \
-              --body "Automated upstream candidate record for \`${UPSTREAM_SHA}\`. This branch does not change the production pin. Build, manager, SUSFS, config, DTB, and module validation are required before promotion."
+              --body "Automated upstream candidate record for \`${UPSTREAM_SHA}\`. This draft is validation-only: it does not change the \`builtin-new\` production pin and cannot auto-promote. Build, manager, SUSFS, config, DTB, and module validation plus a separately reviewed promotion change are required."
           fi
 
       - name: Upload upstream evidence

@@ -19,37 +19,44 @@ ephemeral work directories and fixed Commit SHAs from
    `41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1`.
 
 The preparation script does not copy complete source trees into Git. It clones
-specific commits into an ignored ephemeral work directory and verifies the
-checked-out HEAD before integration.
+specific commits into an ephemeral work directory and verifies the checked-out
+HEAD before integration. The default work directory is under the runner
+temporary directory or `/tmp`, outside the repository checkout.
 
-## Build phases
+## Workflow phases
 
-The future workflow will have separate jobs or named steps:
+`.github/workflows/build-kernel.yml` separates `dependency-preflight` from a
+`formal-kernel-build` job. The preflight requires explicit `yes`, verifies
+locked Commit SHAs, and currently requires `build_enabled=false`. The formal
+build job is explicitly disabled with a constant-false condition; it does not
+compile or package anything.
 
-1. **Preflight:** verify all lock SHAs, branch containment, SUSFS patch SHA,
-   Clang binary digest, and that no source lock is floating.
-2. **SukiSU builtin integration:** run the pinned repository's integration setup
-   using `builtin-new` and ensure `CONFIG_KSU=y` is selected.
-3. **SUSFS integration:** apply only the verified official Linux 5.15 patch,
-   resolve conflicts explicitly, and configure `CONFIG_KSU_SUSFS` plus
-   `CONFIG_KSU_SUSFS_INLINE_HOOK`.
-4. **Image build:** preserve the official
-   `gki_defconfig`, `vendor/kalama_GKI.config`,
-   `vendor/oplus/kalama_GKI.config`, and `vendor/debugfs.config`.
-5. **DTB and external modules:** use the pinned devicetrees/modules repositories
-   and retain Aston-specific DTBs/DTBO and required module outputs.
-6. **Output validation:** inspect final `.config`, kernel objects, strings,
-   module metadata, and image format; preserve full logs.
-7. **Packaging:** create an astonc-only AnyKernel3 archive, checksums,
-   recovery guidance, and original-kernel backup hooks. This design does not
-   authorize partition writes.
-8. **Artifact publication:** upload `Image`, ZIP, `.config`, checksums, logs,
-   and dependency evidence.
+`scripts/verify_dependencies.sh` validates immutable commit objects and
+cross-checks the production pin in both lock files. It does not require either
+upstream branch HEAD to remain at the recorded SHA; branch movement belongs to
+the upstream watcher and cannot invalidate a fixed build lock.
+
+## Source-preparation script
+
+`scripts/prepare_kernel_sources.sh` is a guarded source-preparation procedure,
+not a build script. It remains blocked while `build_enabled=false` or either
+SUSFS/Clang lock is unverified. When explicitly enabled after review, it is
+designed to:
+
+1. Fetch kernel, device, common, devicetrees, modules, SukiSU-Nova, SUSFS,
+   Clang, and AnyKernel3 at exact locked commits into an external work directory.
+2. Verify checked-out commits and the locked SUSFS patch and Clang binary
+   digests.
+3. Apply the pinned SUSFS patch, add the pinned builtin SukiSU kernel source
+   through the established `drivers/kernelsu` integration, and write a source
+   preparation evidence report.
+
+It does not configure the final kernel, compile `Image` or modules, package a
+ZIP, or flash a device. These build and packaging stages remain a framework
+only; no formal build executor is enabled.
 
 ## Current boundary
 
-`locks/dependencies.json` sets `build_enabled=false`. `.github/workflows/build-kernel.yml`
-is a source-preflight workflow only. It accepts manual confirmation but cannot
-start a kernel build until the lock is changed through review and the SUSFS/
-Clang gates are verified. `scripts/prepare_kernel_sources.sh` also exits before
-source checkout while `build_enabled=false`.
+`locks/dependencies.json` still sets `build_enabled=false`. The workflow runs
+dependency preflight only. No kernel compilation, module build, AnyKernel
+packaging, or device flashing has been run.

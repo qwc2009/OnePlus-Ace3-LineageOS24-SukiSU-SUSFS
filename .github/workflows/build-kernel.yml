@@ -18,8 +18,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  preflight:
+  dependency-preflight:
     runs-on: ubuntu-latest
+    outputs:
+      build_enabled: ${{ steps.lock.outputs.build_enabled }}
     steps:
       - name: Checkout project
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -39,6 +41,11 @@ jobs:
             echo "::error::build_enabled must remain false until SUSFS and Clang are verified"
             exit 1
           fi
+
+      - name: Read dependency lock
+        id: lock
+        run: |
+          echo "build_enabled=$(jq -r '.build_enabled' locks/dependencies.json)" >> "$GITHUB_OUTPUT"
 
       - name: Verify locked dependency refs
         env:
@@ -75,3 +82,13 @@ jobs:
           path: build-preflight.json
           if-no-files-found: error
           retention-days: 90
+
+  formal-kernel-build:
+    needs: dependency-preflight
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep formal build disabled
+        run: |
+          echo "::error::Formal kernel build is intentionally disabled until the integration and dependency gates are reviewed."
+          exit 1
