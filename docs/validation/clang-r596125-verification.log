@@ -1,0 +1,63 @@
+# clang-r596125 verification log
+
+Verification date (UTC): 2026-12-14
+Repository: qwc2009/OnePlus-Ace3-LineageOS24-SukiSU-SUSFS
+Workflow: .github/workflows/verify-clang.yml (workflow_dispatch, ubuntu-24.04, x86_64)
+Verification run: https://github.com/qwc2009/OnePlus-Ace3-LineageOS24-SukiSU-SUSFS/actions/runs/49337240432
+Checked-out commit for that run: 8c5fac946177ac79cbbefa98771ead06ea87b33f
+
+## Source coordinates
+
+- Project: platform/prebuilts/clang/host/linux-x86
+- Repository: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86
+- Manifest revision: refs/tags/android-17.0.0_r1
+- Tag object: e7a1fa9e953f2d3ffba29f1436e9124977df813c
+- Commit (tag peeled): 29182889399818f97baa65ea238c80e8117981eb
+- clang-r596125 subtree: 95fa94380c2c7cc6632328f2bd9c39a8fdad9d31
+
+## Pinned artifacts
+
+| Path in subtree | Git blob | SHA-256 |
+| --- | --- | --- |
+| bin/clang | f7f58e29c7c1e891d69f7507b9c3502b642867dd | b50deb7c48633d03c02b15b6508d79768027e80422265d7a4a7f2f13d2f01d97 |
+| bin/clang-22 | 2229bf19967f636a422e959c7d7b989edda748bf | 28774967e08984bbe8a54a07a4b40af0160881a2f777fa780fe3afa33c0775c8 |
+
+bin/clang is the AOSP compiler wrapper (Go); it execs bin/clang-real.
+bin/clang-real is a git symlink (mode 120000) whose target is clang-22.
+Subtree AndroidVersion.txt: "22.0.2" then "based on r596125".
+Subtree BUILD_INFO: bid=15071444, branch=git_llvm-r596125-release.
+
+## Reproduction
+
+```bash
+base='https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/refs/tags/android-17.0.0_r1/clang-r596125/bin'
+mkdir -p /tmp/tc
+curl -fsSL -o /tmp/clang.b64 "${base}/clang?format=TEXT"
+base64 -d /tmp/clang.b64 > /tmp/tc/clang
+curl -fsSL -o /tmp/clang-22.b64 "${base}/clang-22?format=TEXT"
+base64 -d /tmp/clang-22.b64 > /tmp/tc/clang-22
+chmod +x /tmp/tc/clang /tmp/tc/clang-22
+ln -sf clang-22 /tmp/tc/clang-real
+echo "b50deb7c48633d03c02b15b6508d79768027e80422265d7a4a7f2f13d2f01d97  /tmp/tc/clang" | sha256sum -c -
+echo "28774967e08984bbe8a54a07a4b40af0160881a2f777fa780fe3afa33c0775c8  /tmp/tc/clang-22" | sha256sum -c -
+/tmp/tc/clang --version
+```
+
+Full subtree archive (chunked transfer, no Content-Length, byte ranges not supported by this endpoint):
+https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/android-17.0.0_r1/clang-r596125.tar.gz
+
+## Observed output (workflow run 49337240432)
+
+```text
+clang_sha256=b50deb7c48633d03c02b15b6508d79768027e80422265d7a4a7f2f13d2f01d97
+clang22_sha256=28774967e08984bbe8a54a07a4b40af0160881a2f777fa780fe3afa33c0775c8
+/tmp/tc/clang: OK
+/tmp/tc/clang-22: OK
+Android (15071444, +pgo, +bolt, +lto, +mlgo, based on r596125) clang version 22.0.2 (https://android.googlesource.com/toolchain/llvm-project de03d430485c884861198b25459851f429cbdbad)
+Target: x86_64-unknown-linux-gnu
+Thread model: posix
+InstalledDir: /tmp/tc
+```
+
+The reported build id 15071444 matches BUILD_INFO bid, and the llvm-project revision
+de03d430485c884861198b25459851f429cbdbad matches BUILD_INFO's toolchain/llvm-project revision.
