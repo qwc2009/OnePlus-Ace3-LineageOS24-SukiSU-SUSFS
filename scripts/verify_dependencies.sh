@@ -77,6 +77,8 @@ check_commit lineage-manifest LineageOS/android \
   "$(jq -er '.clang.lineage_manifest_commit' "${LOCK}")"
 check_commit lineage-soong LineageOS/android_build_soong \
   "$(jq -er '.clang.soong_commit' "${LOCK}")"
+check_commit lineage-build LineageOS/android_vendor_lineage \
+  "$(jq -er '.clang.lineage_build_commit' "${LOCK}")"
 
 production_branch="$(jq -er '.production.branch' "${SUKISU_LOCK}")"
 locked_branch="$(jq -er '.sukisu.branch' "${LOCK}")"
@@ -94,11 +96,34 @@ if [[ "${susfs_status}" != "blocked" && "${susfs_status}" != "verified" ]]; then
   echo "::error::Unsupported SUSFS dependency status: ${susfs_status}"
   exit 1
 fi
+susfs_field_status="pending"
+if [[ "${susfs_status}" == "verified" ]]; then
+  susfs_field_status="verified"
+fi
+for field in official_repository_reference patch_commit patch_path patch_sha256; do
+  if [[ "$(jq -er ".susfs.${field}_status" "${LOCK}")" != "${susfs_field_status}" ]]; then
+    echo "::error::SUSFS ${field} status must be ${susfs_field_status}"
+    exit 1
+  fi
+done
+if [[ "$(jq -er '.susfs.integration_status' "${LOCK}")" != "${susfs_status}" ||
+  "$(jq -er '.susfs.target_kernel_version' "${LOCK}")" != "$(jq -er '.kernel.version' "${LOCK}")" ||
+  "$(jq -er '.susfs.integration_script' "${LOCK}")" != "scripts/integrate_susfs.sh" ||
+  ! -f "${ROOT}/scripts/integrate_susfs.sh" ]]; then
+  echo "::error::SUSFS integration metadata does not match the locked kernel or integration script"
+  exit 1
+fi
 susfs_repository="$(jq -er '.susfs.official_repository' "${LOCK}")"
 if [[ "${susfs_repository}" != "https://gitlab.com/simonpunk/susfs4ksu" ]]; then
   echo "::error::SUSFS must use the declared official GitLab repository"
   exit 1
 fi
+for config in CONFIG_KSU=y CONFIG_KSU_SUSFS=y CONFIG_KSU_SUSFS_INLINE_HOOK=y; do
+  if ! jq -e --arg config "${config}" '.susfs.required_configuration | index($config) != null' "${LOCK}" >/dev/null; then
+    echo "::error::Required SukiSU/SUSFS configuration is missing: ${config}"
+    exit 1
+  fi
+done
 if [[ "${susfs_status}" == "blocked" ]]; then
   require_string '.susfs.reason' "blocked SUSFS reason"
   for field in official_repository_reference patch_commit patch_path patch_sha256 validated_kernel validation_log; do
@@ -107,6 +132,21 @@ if [[ "${susfs_status}" == "blocked" ]]; then
       exit 1
     fi
   done
+  if [[ "$(jq -r '.susfs.candidate != null' "${LOCK}")" == "true" ]]; then
+    require_string '.susfs.candidate.reference' "SUSFS candidate reference"
+    require_sha '.susfs.candidate.source_commit' "SUSFS candidate source_commit"
+    require_string '.susfs.candidate.patch_path' "SUSFS candidate patch_path"
+    require_sha256 '.susfs.candidate.patch_sha256' "SUSFS candidate patch_sha256"
+    candidate_patch_path="$(jq -r '.susfs.candidate.patch_path' "${LOCK}")"
+    if [[ "${candidate_patch_path}" == /* || "/${candidate_patch_path}/" == *"/../"* ]]; then
+      echo "::error::SUSFS candidate patch path must remain repository-relative"
+      exit 1
+    fi
+    if [[ "$(jq -er '.susfs.candidate.target_kernel_version' "${LOCK}")" != "$(jq -er '.kernel.version' "${LOCK}")" ]]; then
+      echo "::error::SUSFS candidate must target the locked kernel version"
+      exit 1
+    fi
+  fi
 else
   require_string '.susfs.official_repository' "SUSFS official_repository"
   require_string '.susfs.official_repository_reference' "SUSFS official_repository_reference"
@@ -137,20 +177,46 @@ if [[ "${clang_status}" != "blocked" && "${clang_status}" != "verified" ]]; then
   echo "::error::Unsupported Clang dependency status: ${clang_status}"
   exit 1
 fi
+clang_field_status="pending"
+if [[ "${clang_status}" == "verified" ]]; then
+  clang_field_status="verified"
+fi
+for field in source_commit binary_path binary_sha256; do
+  if [[ "$(jq -er ".clang.${field}_status" "${LOCK}")" != "${clang_field_status}" ]]; then
+    echo "::error::Clang ${field} status must be ${clang_field_status}"
+    exit 1
+  fi
+done
+clang_target="$(jq -er '.clang.target_version' "${LOCK}")"
+if [[ "${clang_target}" != "$(jq -er '.clang.name' "${LOCK}")" ||
+  "${clang_target}" != "$(jq -er '.clang.lineage_release_version' "${LOCK}")" ||
+  ! "${clang_target}" =~ ^clang-r[0-9]+$ ||
+  "$(jq -er '.clang.lineage_release' "${LOCK}")" != "cp2a" ||
+  "$(jq -er '.clang.selected_binary_path' "${LOCK}")" != "prebuilts/clang/host/linux-x86/${clang_target}/bin/clang" ]]; then
+  echo "::error::Clang target does not match the verified LineageOS release selection"
+  exit 1
+fi
 if [[ "$(jq -er '.clang.repository' "${LOCK}")" != "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86" ||
   "$(jq -er '.clang.manifest_project_path' "${LOCK}")" != "prebuilts/clang/host/linux-x86" ||
   "$(jq -er '.clang.manifest_remote' "${LOCK}")" != "aosp" ||
   "$(jq -er '.clang.manifest_revision' "${LOCK}")" != "refs/tags/android-17.0.0_r1" ||
   "$(jq -er '.clang.soong_default_version' "${LOCK}")" != "clang-r584948" ||
+  "$(jq -er '.clang.kernel_build_entrypoint' "${LOCK}")" != "vendor/lineage/build/tasks/kernel.mk: FULL_KERNEL_BUILD direct Make invocation" ||
   "$(jq -er '.clang.kernel_build_config' "${LOCK}")" != "build.config.constants" ||
   "$(jq -er '.clang.kernel_build_config_branch' "${LOCK}")" != "android13-5.15" ||
   "$(jq -er '.clang.kernel_build_config_commit' "${LOCK}")" != "${kernel_commit}" ||
-  "$(jq -er '.clang.kernel_configured_version' "${LOCK}")" != "r450784e" ]]; then
+  "$(jq -er '.clang.kernel_configured_version' "${LOCK}")" != "r450784e" ||
+  "$(jq -er '.clang.kernel_config_role' "${LOCK}")" != "Separate Qualcomm build.config path; not used by the LineageOS FULL_KERNEL_BUILD Make entrypoint" ]]; then
   echo "::error::Clang source metadata no longer matches the verified LineageOS and kernel configuration evidence"
   exit 1
 fi
 if [[ "${clang_status}" == "blocked" ]]; then
   require_string '.clang.reason' "blocked Clang reason"
+  clang_candidate="$(jq -r '.clang.candidate_version' "${LOCK}")"
+  if [[ "${clang_candidate}" != "null" && ! "${clang_candidate}" =~ ^clang-r[0-9]+$ ]]; then
+    echo "::error::Clang candidate version must use the clang-rNNNNNN format"
+    exit 1
+  fi
   for field in source_commit binary_path binary_sha256 verified_version version_output_pattern validation_log; do
     if [[ "$(jq -r ".clang.${field} == null" "${LOCK}")" != "true" ]]; then
       echo "::error::Blocked Clang dependency must leave ${field} unset"
@@ -172,12 +238,16 @@ else
     echo "::error::Clang binary and evidence paths must remain repository-relative"
     exit 1
   fi
+  if [[ "${clang_path}" != "${clang_target}/bin/clang" ]]; then
+    echo "::error::Clang binary path does not match the selected release version"
+    exit 1
+  fi
   if [[ "$(jq -r '.clang.verified_version' "${LOCK}")" != "$(jq -r '.clang.name' "${LOCK}")" ]]; then
     echo "::error::The verified Clang version does not match the requested version"
     exit 1
   fi
-  if [[ "$(jq -r '.clang.name' "${LOCK}")" != "$(jq -r '.clang.kernel_configured_version' "${LOCK}")" ]]; then
-    echo "::error::Requested Clang version conflicts with the pinned kernel build configuration"
+  if [[ "$(jq -r '.clang.name' "${LOCK}")" != "${clang_target}" ]]; then
+    echo "::error::The verified Clang version does not match the selected LineageOS release version"
     exit 1
   fi
   if [[ ! -f "${ROOT}/$(jq -r '.clang.validation_log' "${LOCK}")" ]]; then

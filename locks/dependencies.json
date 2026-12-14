@@ -34,18 +34,37 @@
   },
   "susfs": {
     "status": "blocked",
+    "integration_status": "blocked",
     "official_repository": "https://gitlab.com/simonpunk/susfs4ksu",
     "official_repository_reference": null,
+    "official_repository_reference_status": "pending",
     "patch_commit": null,
+    "patch_commit_status": "pending",
     "patch_path": null,
+    "patch_path_status": "pending",
     "patch_sha256": null,
+    "patch_sha256_status": "pending",
     "validated_kernel": null,
     "validation_log": null,
-    "reason": "Official susfs4ksu GitLab host did not resolve in the current environment"
+    "target_kernel_version": "5.15.227",
+    "required_source_paths": [
+      "fs/susfs.c",
+      "include/linux/susfs.h"
+    ],
+    "required_configuration": [
+      "CONFIG_KSU=y",
+      "CONFIG_KSU_SUSFS=y",
+      "CONFIG_KSU_SUSFS_INLINE_HOOK=y"
+    ],
+    "integration_script": "scripts/integrate_susfs.sh",
+    "candidate": null,
+    "reason": "Official susfs4ksu GitLab host could not be resolved on 2026-12-14; no official patch ref or bytes are authenticated"
   },
   "clang": {
-    "name": "clang-r584948",
+    "name": "clang-r596125",
+    "target_version": "clang-r596125",
     "status": "blocked",
+    "candidate_version": null,
     "repository": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86",
     "manifest_project_path": "prebuilts/clang/host/linux-x86",
     "manifest_remote": "aosp",
@@ -53,17 +72,27 @@
     "lineage_manifest_commit": "8f999e214b9134cad51f34ff78ac62cb9c1db8a1",
     "soong_commit": "e25cd8c9937ec7a739a209a310986064d4785dce",
     "soong_default_version": "clang-r584948",
+    "lineage_build_commit": "be774b63454706df377dffaeaa2f55a06a4ecb72",
+    "lineage_release": "cp2a",
+    "lineage_release_version": "clang-r596125",
+    "kernel_build_entrypoint": "vendor/lineage/build/tasks/kernel.mk: FULL_KERNEL_BUILD direct Make invocation",
+    "selected_binary_path": "prebuilts/clang/host/linux-x86/clang-r596125/bin/clang",
     "kernel_build_config": "build.config.constants",
     "kernel_build_config_branch": "android13-5.15",
     "kernel_build_config_commit": "5d280e265c5e2f65ada832b386952b5f38d02c92",
     "kernel_configured_version": "r450784e",
+    "kernel_config_role": "Separate Qualcomm build.config path; not used by the LineageOS FULL_KERNEL_BUILD Make entrypoint",
     "source_commit": null,
+    "source_commit_status": "pending",
     "binary_path": null,
+    "binary_path_status": "pending",
     "binary_sha256": null,
+    "binary_sha256_status": "pending",
     "verified_version": null,
     "version_output_pattern": null,
     "validation_log": null,
-    "reason": "Official AOSP project commit and binary are inaccessible; Soong defaults to clang-r584948 while the locked Qualcomm kernel build config selects r450784e"
+    "candidate": null,
+    "reason": "clang-r596125 is selected by the LineageOS cp2a release flag and kernel Make path; official AOSP project Commit SHA and binary SHA-256 remain pending because android.googlesource.com could not be resolved"
   },
   "anykernel3": {
     "repository": "https://github.com/osm0sis/AnyKernel3",

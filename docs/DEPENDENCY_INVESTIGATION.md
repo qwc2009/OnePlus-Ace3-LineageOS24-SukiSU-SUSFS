@@ -1,11 +1,12 @@
-# SUSFS and Clang Dependency Investigation
+# SUSFS and Clang Dependency Status
 
 Investigation date: 2026-12-14
-Repository HEAD at start: `d970adeb0ac070b735f389969e6834b49a880956`
+Repository HEAD at start of this configuration update:
+`b601a8cea3008b361656ea9ee3143a4a37292e7c`
 
-No dependency was promoted to `verified`. No kernel tree was cloned, no patch
-was applied, no compiler binary was downloaded, and no compilation or flashing
-was performed.
+Neither dependency is promoted to `verified`. No kernel tree was cloned, no
+patch was applied, no compiler binary was downloaded, and no compilation or
+flashing was performed. `build_enabled` remains `false`.
 
 ## SUSFS
 
@@ -41,50 +42,67 @@ $ curl -I --connect-timeout 10 --resolve gitlab.com:443:172.65.251.78 https://gi
 curl: (28) Failed to connect to gitlab.com port 443 after 10002 ms: Timeout was reached
 ```
 
-The web retrieval attempt also failed DNS resolution. No official ref, patch
-commit, patch path, or patch bytes could therefore be authenticated. GitHub
-search exposed third-party mirrors, but none was substituted for the official
-upstream.
+A fresh reachability check on 2026-12-14 returned the same DNS error. No
+official ref, patch commit, path, or bytes could be authenticated. Third-party
+mirrors were not substituted.
 
-Because there is no authenticated patch file, neither `git apply --check` nor
-actual application/conflict analysis was run against kernel commit
-`5d280e265c5e2f65ada832b386952b5f38d02c92`. The touched-file applicability
-check is also outstanding. The SUSFS lock remains `blocked` with patch commit,
-path, digest, validated kernel, and validation log unset.
+The SUSFS dependency remains `blocked`: patch commit, path, digest, validated
+kernel, and validation log are all unset. Consequently neither
+`git apply --check` nor actual conflict/applicability analysis has been run
+against kernel commit `5d280e265c5e2f65ada832b386952b5f38d02c92`.
+`scripts/integrate_susfs.sh` provides a fail-closed framework for a future
+authenticated candidate or verified production patch: it checks the official
+repository URL, exact commit and SHA-256, runs `git apply --check`, applies the
+patch to an external kernel checkout, checks the expected SUSFS files, and
+writes the required configuration fragment. Candidate mode is validation-only
+and does not promote the production lock. With the current `candidate: null`,
+the helper exits before touching inputs. No SUSFS source, Kconfig, Makefile, or
+patch content has been fabricated or vendored.
 
-## AOSP Clang
+## Clang
 
-### Confirmed LineageOS manifest and Soong settings
+### Selected version and LineageOS build path
 
-- LineageOS manifest branch `lineage-24.0` is at commit
-  `8f999e214b9134cad51f34ff78ac62cb9c1db8a1`; its `default.xml` blob is
-  `ae0c9ccab5b27ddbfb3ba87fccef0c2cad8960f6`
-  ([manifest source](https://github.com/LineageOS/android/blob/8f999e214b9134cad51f34ff78ac62cb9c1db8a1/default.xml#L8-L17),
-  [Clang project entry](https://github.com/LineageOS/android/blob/8f999e214b9134cad51f34ff78ac62cb9c1db8a1/default.xml#L875)).
-- The manifest declares project path
-  `prebuilts/clang/host/linux-x86`, remote `aosp`, and inherits the AOSP remote
-  revision `refs/tags/android-17.0.0_r1`.
-- The LineageOS Soong branch is at
+- The LineageOS `lineage-24.0` manifest commit is
+  `8f999e214b9134cad51f34ff78ac62cb9c1db8a1`; it declares AOSP's Clang
+  prebuilt project at `prebuilts/clang/host/linux-x86`, remote `aosp`, revision
+  `refs/tags/android-17.0.0_r1`
+  ([manifest source](https://github.com/LineageOS/android/blob/8f999e214b9134cad51f34ff78ac62cb9c1db8a1/default.xml#L875)).
+- The LineageOS Soong commit is
   `e25cd8c9937ec7a739a209a310986064d4785dce`; `cc/config/global.go` sets the
-  platform Soong default to `clang-r584948`
+  fallback `ClangDefaultVersion` to `clang-r584948`. Soong resolves this with
+  `ReleaseBuildClangVersion`, so the fallback alone does not determine the
+  selected version
   ([source](https://github.com/LineageOS/android_build_soong/blob/e25cd8c9937ec7a739a209a310986064d4785dce/cc/config/global.go#L432-L438)).
+- The inspected `LineageOS/android_vendor_lineage` commit is
+  `be774b63454706df377dffaeaa2f55a06a4ecb72`. Its `vars/aosp_target_release`
+  selects `cp2a`; `release/flag_values/cp2a/RELEASE_BUILD_CLANG_VERSION.textproto`
+  sets `clang-r596125`. `build/envsetup.sh` exports the result of
+  `tools/get_clang_version.py` as `LLVM_AOSP_PREBUILTS_VERSION`.
+- The Ace 3 board selects source `kernel/oneplus/sm8550` and does not set
+  `TARGET_KERNEL_CLANG_VERSION`. The `FULL_KERNEL_BUILD` path in
+  `vendor/lineage/build/tasks/kernel.mk` calls kernel Make directly.
+  `config/BoardConfigKernel.mk` uses the release-selected
+  `LLVM_AOSP_PREBUILTS_VERSION`; its expected tool directory is
+  `prebuilts/clang/host/linux-x86/clang-r596125`. The kernel Make invocation
+  prepends that directory's `bin` to `PATH` and calls `clang`.
+- Therefore the configured target for the official LineageOS device-build
+  path is `clang-r596125`, with expected binary path
+  `clang-r596125/bin/clang` relative to the AOSP Clang project checkout.
+  `clang-r584948` is retained only as Soong's fallback default.
 - In the exact locked kernel commit
   `5d280e265c5e2f65ada832b386952b5f38d02c92`,
   [`build.config.constants`](https://github.com/LineageOS/android_kernel_oneplus_sm8550/blob/5d280e265c5e2f65ada832b386952b5f38d02c92/build.config.constants#L1-L2)
   sets `BRANCH=android13-5.15` and `CLANG_VERSION=r450784e`.
   [`build.config.common`](https://github.com/LineageOS/android_kernel_oneplus_sm8550/blob/5d280e265c5e2f65ada832b386952b5f38d02c92/build.config.common#L1-L8)
-  forms `CLANG_PREBUILT_BIN` as
-  `prebuilts/clang/host/linux-x86/clang-${CLANG_VERSION}/bin`.
-- The pinned SM8550 common device `BoardConfig` did not show a
-  `TARGET_KERNEL_CLANG_VERSION` override in the inspected kernel settings.
+  forms `CLANG_PREBUILT_BIN` from that value. This is a separate Qualcomm
+  `build.config` route, not the ordinary LineageOS `FULL_KERNEL_BUILD`
+  Make entrypoint. The pinned kernel tree contains no `build.sh`. The optional
+  `build_kernel()` helper uses a nested manifest and `build_<device>.sh`; its
+  applicability to this project and that script's external Clang override
+  behavior remain unverified.
 
-Thus `clang-r584948` is verified as the **Soong platform default**, but it is
-not established as the compiler selected by the kernel's own build config.
-The kernel build config names `r450784e`. This conflict must be resolved from
-the actual intended kernel build invocation; the lock deliberately does not
-silently choose one.
-
-### Official toolchain access and missing evidence
+### Official toolchain access and pending evidence
 
 The official project URL from the manifest is
 [`platform/prebuilts/clang/host/linux-x86`](https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86).
@@ -95,31 +113,29 @@ $ git ls-remote https://android.googlesource.com/platform/prebuilts/clang/host/l
 fatal: unable to access 'https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/': Could not resolve host: android.googlesource.com
 ```
 
-The Gitiles web retrieval attempt failed with
-`WebFetchBlockedUrlError: failed to lookup address information`.
-
-The official manifest's tag is a ref name, not the requested project commit
-SHA. No commit SHA was inferred from the tag name, no third-party mirror was
-used to claim official provenance, and no prebuilt binary was obtained.
-Consequently, the exact project commit, resolved binary path, SHA-256, and
-Ubuntu `clang --version` output remain unverified. The Clang lock remains
-`blocked`.
+A fresh check on 2026-12-14 returned the same DNS failure. The manifest tag
+is a ref name, not the requested project Commit SHA. No SHA was inferred from
+the tag name, no third-party mirror was treated as official, and no prebuilt
+binary was obtained. The target version and expected path are recorded, but
+the official project Commit SHA, binary SHA-256, and Ubuntu `clang --version`
+output remain pending. The Clang dependency remains `blocked`.
 
 ## Lock and script behavior
 
-`locks/dependencies.json` records confirmed source metadata while leaving
-unconfirmed fields explicitly `null`. `scripts/verify_dependencies.sh` now
-requires complete commit/path/digest/version/evidence fields before accepting
-either dependency as `verified`; blocked dependencies must retain a reason and
-must not contain partial patch or binary pins. The formal build gate remains
-`build_enabled=false`.
+`locks/dependencies.json` records the Clang target as `clang-r596125`, leaves
+its unverified source Commit and binary SHA-256 as `null`, and keeps
+`candidate_version` separate. SUSFS is a formal project target but currently
+has neither a production patch pin nor candidate. `scripts/verify_dependencies.sh`
+validates the LineageOS release selection and refuses incomplete verified pins.
+The formal build gate remains `build_enabled=false`.
 
 `scripts/prepare_kernel_sources.sh` exits before source operations while the
-build gate is false. Once reviewed dependencies are verified, it rechecks the
-locks, fetches exact commits outside the repository, verifies patch/binary
-digests and compiler version output, then applies the SUSFS patch and performs
-the builtin source integration. It does not compile.
+build gate is false. Once dependencies are verified and the gate is explicitly
+enabled, it fetches locked revisions outside the repository, validates the
+compiler digest/version, applies SUSFS through the dedicated helper, and
+integrates the pinned builtin SukiSU source. It does not configure a final
+`.config`, compile, package, or flash.
 
-ShellCheck was not installed in the current environment. Shell syntax, JSON,
-dependency preflight, and actionlint are checked separately; no actual patch or
-toolchain runtime test can be claimed from this investigation.
+ShellCheck and actionlint were unavailable in the current environment. Shell
+syntax, JSON, dependency preflight, and Git whitespace checks are run
+separately. No actual patch or toolchain runtime test is claimed.

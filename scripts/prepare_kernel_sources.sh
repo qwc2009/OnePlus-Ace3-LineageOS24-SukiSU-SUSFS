@@ -18,6 +18,10 @@ for dependency in susfs clang; do
     exit 1
   fi
 done
+if [[ "$(jq -er '.clang.target_version' "${LOCK}")" != "$(jq -er '.clang.name' "${LOCK}")" ]]; then
+  echo "::error::The selected Clang target and dependency name differ"
+  exit 1
+fi
 
 if [[ "$(jq -er '.sukisu.branch' "${LOCK}")" != "builtin-new" ]]; then
   echo "::error::The approved SukiSU integration must remain on builtin-new"
@@ -100,30 +104,8 @@ clone_locked AnyKernel3 \
   "$(jq -er '.anykernel3.repository' "${LOCK}")" \
   "$(jq -er '.anykernel3.commit' "${LOCK}")"
 
-susfs_source="${WORKDIR}/SUSFS"
-susfs_patch="${WORKDIR}/susfs-5.15.227.patch"
-patch_path="$(jq -er '.susfs.patch_path' "${LOCK}")"
-patch_sha256="$(jq -er '.susfs.patch_sha256' "${LOCK}")"
-if [[ "${patch_path}" == /* || "/${patch_path}/" == *"/../"* ]]; then
-  echo "::error::SUSFS patch_path must remain inside its pinned repository"
-  exit 1
-fi
-if [[ ! "${patch_sha256}" =~ ^[0-9a-f]{64}$ ]]; then
-  echo "::error::Invalid SUSFS patch SHA-256 in dependency lock"
-  exit 1
-fi
-git -C "${susfs_source}" show \
-  "$(jq -er '.susfs.patch_commit' "${LOCK}"):${patch_path}" > "${susfs_patch}"
-actual_patch_sha256="$(sha256sum "${susfs_patch}" | cut -d ' ' -f 1)"
-if [[ "${actual_patch_sha256}" != "${patch_sha256}" ]]; then
-  echo "::error::SUSFS patch digest mismatch: expected ${patch_sha256}, got ${actual_patch_sha256}"
-  exit 1
-fi
-
 kernel_source="${WORKDIR}/kernel"
-git -C "${kernel_source}" apply --check "${susfs_patch}"
-git -C "${kernel_source}" apply "${susfs_patch}"
-
+susfs_source="${WORKDIR}/SUSFS"
 sukisu_source="${WORKDIR}/SukiSU-Nova"
 driver_dir="${kernel_source}/drivers"
 ksu_link="${driver_dir}/kernelsu"
@@ -168,11 +150,18 @@ if kconfig_line not in kconfig_text.splitlines():
     kconfig.write_text(kconfig_text)
 PY
 
+bash "${ROOT}/scripts/integrate_susfs.sh" \
+  "${kernel_source}" \
+  "${susfs_source}" \
+  "${WORKDIR}/susfs.config"
+
 test -f "${sukisu_source}/kernel/Kconfig"
 test "$(git -C "${sukisu_source}" rev-parse HEAD)" = "$(jq -er '.sukisu.commit' "${LOCK}")"
 clang_binary="$(jq -er '.clang.binary_path' "${LOCK}")"
 clang_sha256="$(jq -er '.clang.binary_sha256' "${LOCK}")"
+clang_target="$(jq -er '.clang.target_version' "${LOCK}")"
 if [[ "${clang_binary}" == /* || "/${clang_binary}/" == *"/../"* ||
+  "${clang_binary}" != "${clang_target}/bin/clang" ||
   ! "${clang_sha256}" =~ ^[0-9a-f]{64}$ || ! -x "${WORKDIR}/clang/${clang_binary}" ]]; then
   echo "::error::Locked Clang binary path or digest is invalid"
   exit 1
@@ -215,8 +204,12 @@ report = {
         "patch_path": lock["susfs"]["patch_path"],
         "patch_sha256": lock["susfs"]["patch_sha256"],
         "applied": True,
+        "config_fragment": str(workdir / "susfs.config"),
+        "config_fragment_merged": False,
     },
     "clang": lock["clang"],
+    "clang_target_version": lock["clang"]["target_version"],
+    "clang_binary": str(workdir / "clang" / lock["clang"]["binary_path"]),
     "clang_version_output": clang_version_output,
     "anykernel3": lock["anykernel3"],
     "workdir": str(workdir),

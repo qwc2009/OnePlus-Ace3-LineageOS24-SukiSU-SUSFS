@@ -143,7 +143,8 @@ target still require validation. There has been no device-side check.
 | --- | --- | --- |
 | Official AnyKernel3 | `osm0sis/AnyKernel3` `master` at `41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1` | Queried branch head |
 | LineageOS manifest | `LineageOS/android` `lineage-24.0` at `8f999e214b9134cad51f34ff78ac62cb9c1db8a1` | Manifest lists AOSP Clang prebuilt |
-| LineageOS build/Soong | `LineageOS/android_build_soong` `lineage-24.0` at `e25cd8c9937ec7a739a209a310986064d4785dce` | `ClangDefaultVersion` is `clang-r584948` |
+| LineageOS build/Soong | `LineageOS/android_build_soong` at `e25cd8c9937ec7a739a209a310986064d4785dce` | Fallback `ClangDefaultVersion` is `clang-r584948`; release flags may override it |
+| LineageOS vendor build | `LineageOS/android_vendor_lineage` at `be774b63454706df377dffaeaa2f55a06a4ecb72` | `cp2a` release flag selects `clang-r596125`; the device kernel Make path uses this version |
 | `actions/checkout` | `11d5960a326750d5838078e36cf38b85af677262` | Pinned in the upstream watcher |
 | `actions/upload-artifact` | `ea165f8d65b6e75b540449e92b4886f43607fa02` | Pinned in the upstream watcher |
 
@@ -156,14 +157,15 @@ workflow and packaging patterns.
    `simonpunk/susfs4ksu` patch. The GitLab host could not be resolved from this
    environment, so no patch commit SHA, patch contents, or conflict result
    could be verified. No SUSFS integration is claimed.
-2. **Compiler pin:** the LineageOS manifest at
-   `LineageOS/android:lineage-24.0` selects AOSP tag `android-17.0.0_r1`, and
-   LineageOS build/Soong selects `clang-r584948`. However, the locked kernel's
-   `build.config.constants` sets `CLANG_VERSION=r450784e`, and
-   `build.config.common` uses that value to construct its compiler path. The
-   AOSP Gitiles host could not be resolved, so the actual AOSP project Commit
-   SHA, selected binary, digest, and runtime version are not verified. Do not
-   treat Soong's default name as proof of the kernel build toolchain.
+2. **Compiler pin:** the standard LineageOS device kernel Make path resolves
+   the `cp2a` release flag to `clang-r596125`; `clang-r584948` is the Soong
+   fallback, not the selected release version. The locked kernel's
+   `build.config.constants` still names `r450784e`, but that is for a separate
+   Qualcomm `build.config` path and is not sourced by the normal
+   `FULL_KERNEL_BUILD` Make invocation. The AOSP Gitiles host could not be
+   resolved, so the official project Commit SHA, binary digest, and runtime
+   version remain pending. The dependency lock therefore sets the target
+   version but leaves the dependency `blocked`.
 3. **Manager runtime compatibility:** the official manager certificate matches
    the kernel's expected certificate, but the pinned kernel-only branch has no
    manager source or successful upstream CI. Runtime API compatibility still

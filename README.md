@@ -3,9 +3,11 @@
 This repository is being prepared for a reproducible OnePlus Ace 3 (PJE110,
 `astonc`) kernel build based on the LineageOS 24.0 SM8550 sources.
 
-The project is not yet build-ready. Do not flash artifacts from this repository
-until the pinned SUSFS patch, compiler revision, kernel build, and device
-validation have been recorded.
+The project is not yet build-ready. The selected Clang target is
+`clang-r596125`, but its official project Commit SHA and binary SHA-256 are
+pending; the official SUSFS patch is also blocked pending source verification.
+Do not flash artifacts from this repository until dependencies, kernel build,
+and device validation have been recorded.
 
 - [Source audit and verified upstream revisions](docs/SOURCE_AUDIT.md)
 - [SUSFS and Clang dependency investigation](docs/DEPENDENCY_INVESTIGATION.md)

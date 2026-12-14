@@ -35,6 +35,11 @@ compile or package anything.
 cross-checks the production pin in both lock files. It does not require either
 upstream branch HEAD to remain at the recorded SHA; branch movement belongs to
 the upstream watcher and cannot invalidate a fixed build lock.
+The configured Clang target is `clang-r596125`, selected by the LineageOS
+`cp2a` release flag for the standard device kernel Make path. Its AOSP project
+Commit SHA and binary SHA-256 are still pending, so the Clang dependency remains
+blocked. The kernel's `r450784e` belongs to the separate Qualcomm build-config
+path and is not substituted into the LineageOS Make path.
 
 ## Source-preparation script
 
@@ -47,13 +52,17 @@ designed to:
    Clang, and AnyKernel3 at exact locked commits into an external work directory.
 2. Verify checked-out commits and the locked SUSFS patch and Clang binary
    digests.
-3. Apply the pinned SUSFS patch, add the pinned builtin SukiSU kernel source
-   through the established `drivers/kernelsu` integration, and write a source
-   preparation evidence report.
+3. Apply the pinned SUSFS patch through `scripts/integrate_susfs.sh`, emit a
+   SUSFS config fragment in the external work directory, add the pinned builtin
+   SukiSU kernel source through the established `drivers/kernelsu`
+   integration, and write a source-preparation evidence report.
 
 It does not configure the final kernel, compile `Image` or modules, package a
 ZIP, or flash a device. These build and packaging stages remain a framework
-only; no formal build executor is enabled.
+only; no formal build executor is enabled. `scripts/integrate_susfs.sh` also
+fails closed when no authenticated patch pin or candidate is present. A
+candidate can be applied only to an external checkout in validation-only mode;
+it cannot change the production pin or enable the formal build.
 
 ## Current boundary
 
