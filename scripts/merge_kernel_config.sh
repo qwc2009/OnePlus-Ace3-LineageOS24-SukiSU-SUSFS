@@ -110,7 +110,14 @@ done < <(jq -er '.kernel_build.defconfig_fragments[]' "${LOCK}")
 
 susfs_fragment="${WORKDIR}/$(jq -er '.kernel_build.susfs_config_fragment' "${LOCK}")"
 merge_fragment "${susfs_fragment}" "SUSFS/SukiSU fragment"
-
+lto_config_tool="${kernel_source}/scripts/config"
+if [[ ! -x "${lto_config_tool}" ]]; then
+  echo "::error::scripts/config is missing; cannot enforce ThinLTO" >&2
+  exit 1
+fi
+echo "== Setting LTO to ThinLTO (Action-Build FAST_BUILD parity) =="
+"${lto_config_tool}" --file "${out}/.config" -e LTO_CLANG -e LTO_CLANG_THIN -d LTO_CLANG_NONE -d LTO_CLANG_FULL
+make "${make_args[@]}" olddefconfig
 echo "== Validating merged .config =="
 while IFS= read -r required; do
   if ! grep -qx "${required}" "${out}/.config"; then
@@ -128,7 +135,15 @@ if ! grep -qx 'CONFIG_CC_IS_CLANG=y' "${out}/.config"; then
   echo "::error::CONFIG_CC_IS_CLANG=y is missing from the merged config" >&2
   exit 1
 fi
-
+if ! grep -qx 'CONFIG_LTO_CLANG_THIN=y' "${out}/.config"; then
+  echo "::error::CONFIG_LTO_CLANG_THIN=y is missing from the merged config" >&2
+  exit 1
+fi
+if grep -qx 'CONFIG_LTO_CLANG_FULL=y' "${out}/.config"; then
+  echo "::error::CONFIG_LTO_CLANG_FULL=y is still enabled; ThinLTO override failed" >&2
+  exit 1
+fi
+echo "confirmed: CONFIG_LTO_CLANG_THIN=y (CONFIG_LTO_CLANG_FULL disabled)"
 cp -f "${out}/.config" "${artifacts}/kernel.config"
 config_sha256="$(sha256sum "${out}/.config" | cut -d' ' -f1)"
 echo "final .config sha256: ${config_sha256}"
@@ -163,6 +178,8 @@ report = {
     "required_configuration": lock["susfs"]["required_configuration"],
     "localversion": release,
     "kernel_image_name": lock["kernel_build"]["kernel_image_name"],
+    "lto_mode": "thin",
+    "lto_override": "scripts/config -e LTO_CLANG -e LTO_CLANG_THIN -d LTO_CLANG_NONE -d LTO_CLANG_FULL + olddefconfig",
     "allowed_entries_verified": True,
 }
 (workdir / "config-report.json").write_text(

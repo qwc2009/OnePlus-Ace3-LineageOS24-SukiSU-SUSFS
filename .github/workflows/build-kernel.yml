@@ -112,6 +112,22 @@ jobs:
           echo "WORKDIR=$WORKDIR" >> "$GITHUB_ENV"
           bash scripts/prepare_kernel_sources.sh "$WORKDIR"
 
+      - name: Restore ccache cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/ace3-work/ccache
+          key: ${{ runner.os }}-ace3-ccache-${{ hashFiles('locks/dependencies.json') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-ace3-ccache-${{ hashFiles('locks/dependencies.json') }}-
+            ${{ runner.os }}-ace3-ccache-
+      - name: Restore ThinLTO cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/ace3-work/.thinlto-cache
+          key: ${{ runner.os }}-ace3-thinlto-${{ hashFiles('locks/dependencies.json') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-ace3-thinlto-${{ hashFiles('locks/dependencies.json') }}-
+            ${{ runner.os }}-ace3-thinlto-
       - name: Merge final kernel configuration
         run: |
           set -euo pipefail
@@ -162,7 +178,7 @@ jobs:
           retention-days: 30
 
       - name: Upload failure diagnostics
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: astonc-build-diagnostics-${{ github.run_id }}

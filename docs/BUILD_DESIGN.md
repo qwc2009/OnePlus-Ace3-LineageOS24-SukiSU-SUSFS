@@ -68,6 +68,25 @@ samples memory, swap, disk and top RSS processes every 10 seconds into
 `resource-monitor.log`. All logs are retained in both success artifacts and
 failure diagnostics. No kernel source, SukiSU/SUSFS version, dependency lock,
 or kernel functional configuration is changed by this optimization.
+
+## ThinLTO / cache / swap follow-up
+
+Three consecutive runs (`49418633267`, `49423452101`, `49456639341`) were
+terminated with exit code 143 about 2.5–3 minutes after `LTO vmlinux.o` began,
+with the configuration still on `CONFIG_LTO_CLANG_FULL=y`. Follow-up changes:
+
+- `scripts/merge_kernel_config.sh` now applies the Action-Build FAST_BUILD LTO
+  override after the SUSFS fragment merge: `scripts/config --file .config
+  -e LTO_CLANG -e LTO_CLANG_THIN -d LTO_CLANG_NONE -d LTO_CLANG_FULL` followed
+  by `olddefconfig`, and fails if `CONFIG_LTO_CLANG_THIN=y` is missing or
+  `CONFIG_LTO_CLANG_FULL=y` remains set.
+- `scripts/setup_build_swap.sh` now tops up an already-active `/swapfile`
+  (3 GiB on the GitHub-hosted runner) with a supplementary
+  `/swapfile-ace3-build` so total swap reaches the requested 8 GiB instead of
+  skipping.
+- `.github/workflows/build-kernel.yml` restores and saves the ccache and
+  ThinLTO caches with `actions/cache` (pinned `v4.3.0`), and the failure
+  diagnostic upload runs with `if: always()`.
 ## Ace 3 partition policy
 Verified from the LineageOS device configuration and `init/fstab.default`:
 - `BOARD_BOOT_HEADER_VERSION=4`, `BOARD_USES_GENERIC_KERNEL_IMAGE=true`,
