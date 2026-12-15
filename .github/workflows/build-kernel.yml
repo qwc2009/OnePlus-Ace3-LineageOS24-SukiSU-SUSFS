@@ -7,6 +7,11 @@ on:
         required: true
         type: string
         default: "no"
+      enable_kpm:
+        description: "Enable KPM (CONFIG_KPM=y)"
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -129,6 +134,8 @@ jobs:
             ${{ runner.os }}-ace3-thinlto-${{ hashFiles('locks/dependencies.json') }}-
             ${{ runner.os }}-ace3-thinlto-
       - name: Merge final kernel configuration
+        env:
+          ENABLE_KPM: ${{ inputs.enable_kpm }}
         run: |
           set -euo pipefail
           bash scripts/merge_kernel_config.sh "$WORKDIR"
@@ -144,6 +151,8 @@ jobs:
           bash scripts/build_kernel.sh "$WORKDIR"
 
       - name: Package AnyKernel3 ZIP
+        env:
+          ENABLE_KPM: ${{ inputs.enable_kpm }}
         run: |
           set -euo pipefail
           bash scripts/package_anykernel3.sh "$WORKDIR"
@@ -159,6 +168,7 @@ jobs:
             echo "- SUSFS: $(jq -r '.susfs.susfs_version' locks/dependencies.json) at $(jq -r '.susfs.patch_commit' locks/dependencies.json)"
             echo "- Clang: $(jq -r '.clang.target_version' locks/dependencies.json)"
             echo "- AnyKernel3 commit: $(jq -r '.anykernel3.commit' locks/dependencies.json)"
+            echo "- KPM: ${{ inputs.enable_kpm }}"
             echo
             if [[ -f "$WORKDIR/package-report.json" ]]; then
               echo "ZIP: $(jq -r '.zip_name' "$WORKDIR/package-report.json")"
@@ -170,7 +180,7 @@ jobs:
       - name: Upload kernel build artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: astonc-lineageos24-sukisu-susfs-${{ github.run_id }}
+          name: astonc-lineageos24-sukisu-susfs${{ inputs.enable_kpm && '-kpm' || '' }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/ace3-work/artifacts/**
             ${{ runner.temp }}/verify-dependencies.log
