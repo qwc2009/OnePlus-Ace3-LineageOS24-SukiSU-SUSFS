@@ -116,7 +116,7 @@ if [[ ! -x "${lto_config_tool}" ]]; then
   exit 1
 fi
 echo "== Setting LTO to ThinLTO (Action-Build FAST_BUILD parity) =="
-"${lto_config_tool}" --file "${out}/.config" -e LTO_CLANG -e LTO_CLANG_THIN -d LTO_CLANG_NONE -d LTO_CLANG_FULL
+"${lto_config_tool}" --file "${out}/.config" -e LTO_CLANG -e LTO_CLANG_THIN -d LTO_NONE -d LTO_CLANG_FULL
 make "${make_args[@]}" olddefconfig
 ENABLE_KPM="${ENABLE_KPM:-false}"
 if [[ "${ENABLE_KPM}" == "true" ]]; then
@@ -195,7 +195,7 @@ report = {
     "localversion": release,
     "kernel_image_name": lock["kernel_build"]["kernel_image_name"],
     "lto_mode": "thin",
-    "lto_override": "scripts/config -e LTO_CLANG -e LTO_CLANG_THIN -d LTO_CLANG_NONE -d LTO_CLANG_FULL + olddefconfig",
+    "lto_override": "scripts/config -e LTO_CLANG -e LTO_CLANG_THIN -d LTO_NONE -d LTO_CLANG_FULL + olddefconfig",
     "kpm_enabled": os.environ.get("ENABLE_KPM", "false") == "true",
     "allowed_entries_verified": True,
 }
