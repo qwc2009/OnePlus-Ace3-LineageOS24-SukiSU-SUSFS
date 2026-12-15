@@ -10,6 +10,7 @@ if [[ "$#" -ne 1 ]]; then
 fi
 
 WORKDIR="$1"
+ENABLE_KPM="${ENABLE_KPM:-false}"
 artifacts="${WORKDIR}/artifacts"
 ak3_source="${WORKDIR}/AnyKernel3"
 stage="${WORKDIR}/ak3-stage"
@@ -51,12 +52,23 @@ cp -a "${ak3_source}/tools" "${stage}/tools"
 cp -f "${ROOT}/packaging/anykernel.sh" "${stage}/anykernel.sh"
 cp -f "${image}" "${stage}/Image"
 chmod +x "${stage}/META-INF/com/google/android/update-binary" "${stage}/anykernel.sh" 2>/dev/null || true
-
+if [[ "${ENABLE_KPM}" == "true" ]]; then
+  sed -i 's#^kernel\.string=\(.*\) (Linux \([^)]*\))$#kernel.string=\1 + KPM (Linux \2)#' "${stage}/anykernel.sh"
+  if ! grep -q '^kernel\.string=.* + KPM (Linux ' "${stage}/anykernel.sh"; then
+    echo "::error::Failed to add KPM marker to kernel.string in anykernel.sh" >&2
+    exit 1
+  fi
+  echo "KPM marker enabled in anykernel.sh kernel.string"
+fi
 kernel_version="$(jq -er '.kernel.version' "${LOCK}")"
 kernel_commit="$(jq -er '.kernel.commit' "${LOCK}")"
 kernel_short="${kernel_commit:0:8}"
 susfs_version="$(jq -er '.susfs.susfs_version' "${LOCK}")"
-zip_name="OnePlus-Ace3-astonc-LineageOS24-SukiSU-SUSFS-${susfs_version}-${kernel_version}-${kernel_short}.zip"
+kpm_tag=""
+if [[ "${ENABLE_KPM}" == "true" ]]; then
+  kpm_tag="-KPM"
+fi
+zip_name="OnePlus-Ace3-astonc-LineageOS24-SukiSU-SUSFS-${susfs_version}-${kernel_version}-${kernel_short}${kpm_tag}.zip"
 zip_path="${artifacts}/${zip_name}"
 
 rm -f "${zip_path}" "${zip_path}.sha256"
@@ -100,16 +112,16 @@ done
 cp -f "${ROOT}/locks/dependencies.json" "${artifacts}/evidence/dependencies.json"
 cp -f "${ROOT}/locks/sukisu.json" "${artifacts}/evidence/sukisu.json"
 
-python3 - "${ROOT}" "${WORKDIR}" "${zip_path}" "${zip_sha256}" "${artifact_image_sha}" <<'PY'
+python3 - "${ROOT}" "${WORKDIR}" "${zip_path}" "${zip_sha256}" "${artifact_image_sha}" "${ENABLE_KPM}" <<'PY'
 import json
 import sys
 from pathlib import Path
-
 root = Path(sys.argv[1])
 workdir = Path(sys.argv[2])
 zip_path = Path(sys.argv[3])
 zip_sha256 = sys.argv[4]
 image_sha256 = sys.argv[5]
+kpm_enabled = sys.argv[6] == "true"
 lock = json.loads((root / "locks/dependencies.json").read_text())
 report = {
     "mode": "anykernel3-package",
@@ -122,6 +134,7 @@ report = {
     "kernel_version": lock["kernel"]["version"],
     "kernel_commit": lock["kernel"]["commit"],
     "susfs_version": lock["susfs"]["susfs_version"],
+    "kpm_enabled": kpm_enabled,
     "device": "astonc",
     "ota_assert_device": "OP5CF9L1",
     "target_partition": "/dev/block/by-name/boot",

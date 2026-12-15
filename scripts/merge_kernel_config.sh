@@ -116,8 +116,24 @@ if [[ ! -x "${lto_config_tool}" ]]; then
   exit 1
 fi
 echo "== Setting LTO to ThinLTO (Action-Build FAST_BUILD parity) =="
-"${lto_config_tool}" --file "${out}/.config" -e LTO_CLANG -e LTO_CLANG_THIN -d LTO_CLANG_NONE -d LTO_CLANG_FULL
+"${lto_config_tool}" --file "${out}/.config" -e LTO_CLANG -e LTO_CLANG_THIN -d LTO_NONE -d LTO_CLANG_FULL
 make "${make_args[@]}" olddefconfig
+ENABLE_KPM="${ENABLE_KPM:-false}"
+if [[ "${ENABLE_KPM}" == "true" ]]; then
+  echo "== Enabling KPM (CONFIG_KPM=y) =="
+  "${lto_config_tool}" --file "${out}/.config" -e KPM
+  make "${make_args[@]}" olddefconfig
+  if ! grep -qx 'CONFIG_KPM=y' "${out}/.config"; then
+    echo "::error::CONFIG_KPM=y did not survive olddefconfig (unmet Kconfig dependency?)" >&2
+    grep -n 'KPM' "${out}/.config" >&2 || true
+    exit 1
+  fi
+  echo "confirmed: CONFIG_KPM=y"
+else
+  "${lto_config_tool}" --file "${out}/.config" -d KPM
+  make "${make_args[@]}" olddefconfig
+  echo "KPM not requested"
+fi
 echo "== Validating merged .config =="
 while IFS= read -r required; do
   if ! grep -qx "${required}" "${out}/.config"; then
@@ -150,9 +166,9 @@ echo "final .config sha256: ${config_sha256}"
 
 python3 - "${ROOT}" "${WORKDIR}" "${config_sha256}" "${log_file}" <<'PY'
 import json
+import os
 import sys
 from pathlib import Path
-
 root = Path(sys.argv[1])
 workdir = Path(sys.argv[2])
 config_sha256 = sys.argv[3]
@@ -179,7 +195,8 @@ report = {
     "localversion": release,
     "kernel_image_name": lock["kernel_build"]["kernel_image_name"],
     "lto_mode": "thin",
-    "lto_override": "scripts/config -e LTO_CLANG -e LTO_CLANG_THIN -d LTO_CLANG_NONE -d LTO_CLANG_FULL + olddefconfig",
+    "lto_override": "scripts/config -e LTO_CLANG -e LTO_CLANG_THIN -d LTO_NONE -d LTO_CLANG_FULL + olddefconfig",
+    "kpm_enabled": os.environ.get("ENABLE_KPM", "false") == "true",
     "allowed_entries_verified": True,
 }
 (workdir / "config-report.json").write_text(
